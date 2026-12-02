@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#f9f9ee" />
     <title>Biota · Creature Observatory</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="src/world-stats.css" />
   </head>
   <body>
     <header class="top">
@@ -35,6 +36,9 @@
       <div class="toolbar" role="group" aria-label="Tools">
         <button id="open-inspector" aria-haspopup="dialog" title="Inspector">
           <span data-icon="scan"></span><span class="control-label">Inspector</span>
+        </button>
+        <button id="open-stats" aria-haspopup="dialog" title="World statistics">
+          <span data-icon="stats"></span><span class="control-label">World statistics</span>
         </button>
       </div>
     </header>
@@ -70,9 +74,15 @@
           <span class="glyph" data-icon="scan"></span>
           <h2 id="inspector-title">Inspector</h2>
         </div>
-        <form method="dialog">
-          <button id="close-inspector" data-icon="close" aria-label="Close inspector" title="Close inspector" autofocus></button>
-        </form>
+        <div class="panel-actions">
+          <button id="inspector-toggle"></button>
+          <button id="inspector-advance" aria-label="Step forward" title="Step forward">
+            <span data-icon="step"></span><span class="control-label">Step</span>
+          </button>
+          <form method="dialog">
+            <button id="close-inspector" data-icon="close" aria-label="Close inspector" title="Close inspector" autofocus></button>
+          </form>
+        </div>
       </header>
       <div class="profile">
         <canvas id="portrait" width="60" height="60"></canvas>
@@ -96,7 +106,10 @@
           Sensors
         </button>
         <button id="tab-network" role="tab" aria-controls="details" aria-selected="false" data-tab="network">
-          Neural network
+          Network
+        </button>
+        <button id="tab-genetics" role="tab" aria-controls="details" aria-selected="false" data-tab="genetics">
+          Genetics
         </button>
       </div>
       <div id="details" role="tabpanel" aria-labelledby="tab-status"></div>
@@ -111,6 +124,28 @@
           <input id="trails" type="checkbox" />
         </label>
       </section>
+    </dialog>
+    <dialog class="world-stats" id="world-stats" aria-labelledby="stats-title">
+      <header class="stats-header">
+        <h2 id="stats-title">World statistics</h2>
+        <div class="stats-actions">
+          <button type="button" id="stats-toggle"></button>
+          <button type="button" id="stats-advance" aria-label="Advance one step" title="Advance one step">
+            <span data-icon="step"></span><span class="stats-control-label">Step</span>
+          </button>
+          <form method="dialog">
+            <button id="close-stats" data-icon="close" aria-label="Close world statistics" title="Close world statistics" autofocus></button>
+          </form>
+        </div>
+      </header>
+      <div class="stats-body">
+        <div class="stats-time">
+          <label for="stats-time">Simulated time</label><output id="stats-time-value" for="stats-time" aria-live="off"></output>
+          <input id="stats-time" type="range" min="0" max="0" value="0" />
+        </div>
+        <p class="stats-note" id="stats-compressed" hidden>Older readings are summarized.</p>
+        <div id="stats-charts"></div>
+      </div>
     </dialog>
     <script type="module" src="src/app.mjs"></script>
   </body>

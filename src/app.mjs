@@ -1,8 +1,12 @@
-import { createWorld, step, SCENARIOS, DT } from "./engine.mjs";
+import { createWorld, stage, step, SCENARIOS, DT, MATE_COST, recoverySeconds, reproductiveReady } from "./engine.mjs";
 import { WorldView, drawCreature } from "./render.mjs";
+import { NetworkView } from "./network-view.mjs";
+import { GeneticsView } from "./genetics-view.mjs";
+import { WorldHistory, WorldStatsView } from "./world-stats.mjs";
 const $ = (s) => document.querySelector(s);
 const paths = {
   close: "M6 6l12 12 M18 6L6 18",
+  stats: "M4 4v16h16 M8 15l4-5 4 2 4-6",
   scan: "M8 3H3v5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
   target:
     "M12 2v4 M12 18v4 M2 12h4 M18 12h4 M5 12a7 7 0 1 0 14 0 7 7 0 1 0-14 0",
@@ -16,6 +20,8 @@ const paths = {
   hunger: "M4 17c0-7 3-11 15-12 0 10-4 14-12 13 M4 21l11-12",
   thirst: "M12 3s-7 8-7 12a7 7 0 1 0 14 0c0-4-7-12-7-12z",
   sleep: "M17 4a8 8 0 1 0 3 13A9 9 0 0 1 17 4z",
+  bowel: "M6 19h12a3 3 0 0 0 0-6 3 3 0 0 0-2-5c0-2-1-3-3-4 0 2-2 3-4 4a3 3 0 0 0-2 5 3 3 0 0 0-1 6z",
+  health: "M12 20C7 16 3 13 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 4-4 7-9 11z",
 };
 const scenarioLabels = {
   vale: "Blackberry Valley",
@@ -23,43 +29,64 @@ const scenarioLabels = {
   water: "Water at the Shore",
   rest: "Time to Rest",
   trail: "Following a Scent Trail",
+  reproduction: "Two Parents",
+  social: "Social Trail · High Drive",
+  "social-recovery": "Social Trail · Recovery",
 };
 const engineLabels = {
   Fome: "Hunger",
+  "Necessidade intestinal": "Bowel pressure",
+  "Pressão intestinal": "Bowel pressure",
+  "Exposição a resíduos": "Waste exposure",
+  "Impulso reprodutivo": "Reproductive drive",
+  "Recuperação reprodutiva": "Mating recovery",
+  "Fazer cocô": "Poop",
+  "Fazendo cocô": "Pooping",
+  "Evacuação concluída": "Finished pooping",
+  "Evacuação interrompida": "Pooping interrupted",
   Sede: "Thirst",
   Sono: "Sleepiness",
   "Comida próxima": "Food in reach",
   "Água na margem": "At the shore",
   Oscilação: "Oscillation",
-  Apetite: "Appetite",
-  Hidratação: "Hydration",
-  Fadiga: "Fatigue",
-  "Comida à esquerda": "Food to the left",
-  "Pista à esquerda": "Trail to the left",
-  "Água à esquerda": "Water to the left",
-  Exploração: "Exploration",
-  "Caminho à frente": "Path ahead",
+  Saúde: "Health",
+  "Prontidão reprodutiva": "Reproductive readiness",
+  "Proximidade de parceiro": "Partner proximity",
   Giro: "Turn",
   Velocidade: "Speed",
   Comer: "Eat",
   Beber: "Drink",
   Descansar: "Rest",
+  Acasalar: "Mate",
   Continuar: "Keep moving",
   Aguardando: "Waiting",
+  Adulto: "Adult",
+  Jovem: "Juvenile",
+  Morto: "Deceased",
+  Velhice: "Old age",
+  "Privação de sono": "Sleep deprivation",
+  "Saúde esgotada": "Loss of health",
   "Pronto para o primeiro passo": "Ready for the first step",
-  "Alimento consumido": "Ate food",
-  "Fome já saciada": "Already full",
-  "Sem alimento ao alcance": "No food in reach",
-  "Bebeu na margem": "Drank at the shore",
-  "Sede já saciada": "Already hydrated",
-  "Longe da margem": "Too far from the shore",
-  "Recuperando energia": "Recovering energy",
+  "Alimento consumido": "Finished eating",
+  "Alimentação interrompida": "Eating interrupted",
+  "Bebeu na margem": "Finished drinking at the shore",
+  "Bebida interrompida": "Drinking interrupted",
+  "Descanso concluído": "Finished resting",
+  "Filhote nasceu": "One offspring born",
+  "Acasalamento interrompido": "Mating interrupted",
+  "Sem lugar para o filhote": "No safe space for offspring",
+  Comendo: "Eating",
+  Bebendo: "Drinking",
+  Dormindo: "Sleeping",
+  Acasalando: "Mating",
   "Em movimento": "Moving",
+  Parado: "Stationary",
   "Passagem bloqueada": "Path blocked",
 };
 const sensorLabels = {
   Odor: ["Food scent", "Food scent"],
   Rastro: ["Trail", "Scent trail"],
+  Resíduo: ["Waste", "Waste scent"],
   Som: ["Sound", "Footsteps"],
   Grama: ["Grass", "Vision · grass"],
   Terra: ["Dirt", "Vision · dirt"],
@@ -90,14 +117,19 @@ const map = await fetch("./data/world.json").then((r) => {
   return r.json();
 });
 let w,
-  selected = 0,
+  history,
+  selected = null,
   playing = true,
   tab = "status",
   accumulator = 0,
   previous = performance.now(),
-  inspectedNode = "Giro",
+  networkView = null,
+  geneticsView = null,
+  populationKey = "",
   displayedTick = -1;
 const view = new WorldView($("#world"));
+const statsDialog = $("#world-stats");
+const statsView = new WorldStatsView(statsDialog);
 const scenarioSelect = $("#scenario"),
   individual = $("#individual"),
   details = $("#details"),
@@ -106,7 +138,7 @@ const scenarioSelect = $("#scenario"),
 for (const id of Object.keys(SCENARIOS))
   scenarioSelect.add(new Option(scenarioLabels[id], id));
 const num = (v) => v.toFixed(2);
-const signed = (v) => (v > 0 ? "+" : "") + num(v);
+const specimen = (id) => "#" + String(id + 1).padStart(2, "0");
 const rows = (entries) =>
   '<dl class="data-list">' +
   entries.map(([k, v]) => "<dt>" + k + "</dt><dd>" + v + "</dd>").join("") +
@@ -115,38 +147,70 @@ function updatePlay() {
   const live = $("#live");
   live.classList.toggle("paused", !playing);
   live.textContent = playing ? "Running" : "Paused";
-  $("#toggle").innerHTML =
-    icon(playing ? "pause" : "play") + (playing ? "Pause" : "Play");
+  const label = playing ? "Pause" : "Play";
+  for (const button of [$("#toggle"), $("#inspector-toggle"), $("#stats-toggle")]) {
+    if (!button) continue;
+    button.innerHTML = icon(playing ? "pause" : "play") + `<span class="control-label">${label}</span>`;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
 }
 function setFollow(on) {
   view.follow = on;
   $("#follow").setAttribute("aria-pressed", String(on));
 }
-function selectCreature(id) {
-  selected = id;
-  individual.value = String(id);
-  const c = w.creatures[id];
-  $("#specimen").textContent = "SPECIMEN " + String(id + 1).padStart(2, "0");
+function refreshProfile() {
   const g = $("#portrait").getContext("2d");
   g.clearRect(0, 0, 60, 60);
-  drawCreature(g, c, 30, 30, 15, -0.4);
+  $("#follow").disabled = !selected || !!selected.death;
+  $("#specimen").textContent = selected ? "SPECIMEN " + specimen(selected.id) : "CREATURE";
+  if (selected) drawCreature(g, selected, 30, 30, 15, -0.4);
+}
+function syncPopulation() {
+  const key = w.creatures.map((c) => c.id).join(",");
+  if (key === populationKey) return;
+  populationKey = key;
+  if (selected?.death) setFollow(false);
+  if (!selected) selected = w.creatures[0] ?? null;
+  const options = w.creatures.map((c) => new Option(c.name, c.id));
+  if (selected?.death) options.unshift(new Option(selected.name + " (deceased)", selected.id));
+  if (!options.length) options.push(new Option("No creatures", ""));
+  individual.replaceChildren(...options);
+  individual.value = selected ? String(selected.id) : "";
+  individual.disabled = !selected;
+  $("#population").textContent =
+    w.creatures.length + " living creature" + (w.creatures.length === 1 ? "" : "s");
+  refreshProfile();
+}
+function selectCreature(id) {
+  const next = w.creatures.find((c) => c.id === id);
+  if (!next) return;
+  const wasDeceased = selected?.death;
+  selected = next;
+  if (wasDeceased) {
+    populationKey = null;
+    syncPopulation();
+  }
+  individual.value = String(id);
+  refreshProfile();
   drawDetails();
 }
 function reset() {
   w = createWorld(map, scenarioSelect.value);
+  history = new WorldHistory(w, Math.round(1 / DT));
+  selected = null;
+  populationKey = null;
+  syncPopulation();
   view.reset(w);
   setFollow(false);
   accumulator = 0;
   previous = performance.now();
   playing = w.scenario === "vale";
+  displayedTick = -1;
   updatePlay();
-  $("#population").textContent =
-    w.creatures.length + " creature" + (w.creatures.length === 1 ? "" : "s");
-  individual.replaceChildren(
-    ...w.creatures.map((c) => new Option(c.name, c.id)),
-  );
-  selectCreature(0);
-  if (w.scenario === "trail") $("#trails").checked = true;
+  if (["trail", "social", "social-recovery"].includes(w.scenario)) $("#trails").checked = true;
+  drawDetails();
+  statsView.update(history);
   draw();
 }
 function metric(name, key, val, color) {
@@ -168,33 +232,16 @@ function metric(name, key, val, color) {
     '"></i></div></div>'
   );
 }
+const phase = { started: "Started", active: "In progress", completed: "Completed", interrupted: "Interrupted" };
 function decision(frame) {
-  return (
-    '<div class="decision"><h3>Last decision</h3><div class="decision-box"><small>STEP ' +
-    frame.tick +
-    "</small><strong>" +
-    engineLabel(frame.action) +
-    "</strong><span>" +
-    engineLabel(frame.result) +
-    "</span></div></div>"
-  );
+  const a = frame.activity;
+  const activity = a ? `<div class="decision-progress"><label>${phase[a.status]} · ${Math.round(a.progress * 100)}%</label>
+    <progress aria-label="Activity progress" value="${a.progress}" max="1"></progress></div>` : "";
+  return `<div class="decision"><h3>Decision at step ${frame.tick}</h3><div class="decision-box">
+    <small>PROPOSAL · ${engineLabel(frame.proposal)}</small><strong>${engineLabel(frame.action)}</strong>
+    <span>${engineLabel(frame.result)}</span>${activity}</div></div>`;
 }
-function networkDiagram(node) {
-  const terms = [...node.terms, { source: "Bias", value: node.bias }];
-  const height = Math.max(56, terms.length * 21 + 14);
-  const center = height / 2;
-  const largest = Math.max(1, ...terms.map((t) => Math.abs(t.value)));
-  const connections = terms
-    .map((t, i) => {
-      const y = 13 + i * 21;
-      const strength = Math.abs(t.value) / largest;
-      const color =
-        t.value > 0 ? "#4b8568" : t.value < 0 ? "#ac6851" : "#b1b8a6";
-      return `<text x="3" y="${y + 3}">${engineLabel(t.source)}</text><circle cx="110" cy="${y}" r="2.4" fill="${color}"/><path d="M112 ${y} C139 ${y} 150 ${center} 173 ${center}" fill="none" stroke="${color}" opacity="${0.4 + 0.6 * strength}" stroke-width="${1 + 2.5 * strength}"/>`;
-    })
-    .join("");
-  return `<figure class="network-figure"><svg viewBox="0 0 282 ${height}" role="img" aria-label="Contributions to ${engineLabel(node.name)}. Detailed values below.">${connections}<circle cx="175" cy="${center}" r="4" fill="#456149"/><text x="183" y="${center + 3}">${engineLabel(node.name)}</text></svg><figcaption><span>+ positive</span><span>− negative</span><span>0 neutral</span></figcaption></figure>`;
-}
+const seconds = (value) => value.toFixed(1) + " s";
 function drawDetails() {
   const t = Math.floor(w.tick * DT);
   $("#time").textContent =
@@ -204,15 +251,42 @@ function drawDetails() {
     " · Step " +
     w.tick;
   if (!inspector.open) return;
-  const c = w.creatures[selected],
-    frame = c.last,
+  const c = selected;
+  if (!c) {
+    details.textContent = "No creature to inspect.";
+    networkView = geneticsView = null;
+    return;
+  }
+  const frame = c.last,
     inputs = frame.sensors.input;
   if (tab === "status") {
+    const damage = c.death?.cause ?? c.damageCause;
+    const [hungerCost, thirstCost, sleepCost] = ["hunger", "thirst", "sleep"].map((key) => Math.round(MATE_COST[key] * 100));
+    const mateCosts = `+${hungerCost} hunger · +${thirstCost} thirst · +${sleepCost} sleepiness`;
     details.innerHTML =
+      "<h3>Health and life cycle</h3>" +
+      metric("Health", "health", c.health, "#568469") +
+      rows([
+        ["Stage", engineLabel(stage(c))],
+        ["Age / lifespan", seconds(c.age) + " / " + seconds(c.lifespan)],
+        ["Generation", c.generation],
+        ["Parents", c.parents.length ? c.parents.map(specimen).join(" and ") : "Founder"],
+        [c.death ? "Cause of death" : "Observed damage", damage ? engineLabel(damage) : "None this step"],
+      ]) +
       "<h3>Needs</h3>" +
       metric("Hunger", "hunger", c.hunger, "#b89452") +
       metric("Thirst", "thirst", c.thirst, "#6e9fa9") +
       metric("Sleepiness", "sleep", c.sleep, "#9d88ab") +
+      metric("Bowel pressure", "bowel", c.bowel, "#a47459") +
+      "<h3>Reproduction</h3>" +
+      rows([
+        ["Readiness", reproductiveReady(w, c) ? "Ready" : "Unavailable"],
+        ["Drive", Math.round(c.reproductiveDrive * 100) + "%"],
+        ["Recovery remaining", seconds(recoverySeconds(w, c))],
+        ...(frame.activity?.partner !== undefined ? [["Partner", specimen(frame.activity.partner)]] : []),
+        ["Mating costs", mateCosts],
+        ["Recovery after mating", seconds(MATE_COST.recovery)],
+      ]) +
       decision(frame);
   }
   if (tab === "sensors") {
@@ -226,7 +300,7 @@ function drawDetails() {
             "<tr><td>" +
             channel +
             "</td>" +
-            ["E", key === "Rastro" ? "F" : "C", "D"]
+            ["E", ["Rastro", "Resíduo"].includes(key) ? "F" : "C", "D"]
               .map(
                 (k) =>
                   "<td>" +
@@ -243,49 +317,32 @@ function drawDetails() {
       rows([
         ["Food in reach", inputs["Comida próxima"] ? "Yes" : "No"],
         ["At the shore", inputs["Água na margem"] ? "Yes" : "No"],
+        ["Health", num(inputs.Saúde)],
+        ["Reproductive readiness", inputs["Prontidão reprodutiva"] ? "Yes" : "No"],
+        ["Partner proximity", num(inputs["Proximidade de parceiro"])],
+        ["Bowel pressure", num(inputs["Necessidade intestinal"])],
+        ["Reproductive drive", num(inputs["Impulso reprodutivo"])],
+        ["Mating recovery", num(inputs["Recuperação reprodutiva"])],
       ]) +
       decision(frame);
   }
   if (tab === "network") {
-    const nodes = [...frame.brain.middle, ...frame.brain.out],
-      node = nodes.find((n) => n.name === inspectedNode) || nodes[0];
-    const values =
-      "<h3>Activations at step " +
-      frame.tick +
-      '</h3><div class="subsection">Hidden layer · tanh</div>' +
-      rows(frame.brain.middle.map((n) => [engineLabel(n.name), signed(n.value)])) +
-      '<div class="subsection">Linear outputs</div>' +
-      rows(frame.brain.out.map((n) => [engineLabel(n.name), signed(n.value)])) +
-      '<div class="subsection">Normalized commands</div>' +
-      rows([
-        ["Turn", signed(frame.brain.turn)],
-        ["Speed", num(frame.brain.speed)],
-      ]);
-    if (!details.querySelector("#node")) {
-      details.innerHTML =
-        '<div id="activations"></div><h3>Signed contributions</h3><select class="brain-select" id="node" aria-label="Neuron to inspect"></select><div id="contributions"></div><div id="network-decision"></div>';
-      const select = $("#node");
-      nodes.forEach((n) => select.add(new Option(engineLabel(n.name), n.name)));
-      select.value = node.name;
-      select.onchange = () => {
-        inspectedNode = select.value;
-        drawDetails();
-      };
+    if (!networkView) {
+      details.innerHTML = '<div id="network"></div><div id="network-decision"></div>';
+      networkView = new NetworkView($("#network"), engineLabel, (expanded) => {
+        inspector.classList.toggle("network-expanded", expanded);
+      });
     }
-    $("#activations").innerHTML = values;
-    $("#contributions").innerHTML =
-      networkDiagram(node) +
-      rows([
-        ["Bias", signed(node.bias)],
-        ...node.terms.map((t) => [engineLabel(t.source), signed(t.value)]),
-        ["Sum", signed(node.sum)],
-        ["Activation", signed(node.value)],
-      ]);
+    networkView.update(frame, c.genome);
     $("#network-decision").innerHTML = decision(frame);
+  }
+  if (tab === "genetics") {
+    if (!geneticsView) geneticsView = new GeneticsView(details, engineLabel);
+    geneticsView.update(c.genome);
   }
 }
 function draw() {
-  view.draw(w, w.creatures[selected], {
+  view.draw(w, selected, {
     sensors: $("#sensors").checked,
     trails: $("#trails").checked,
   });
@@ -308,12 +365,21 @@ function advance() {
   playing = false;
   accumulator = 0;
   step(w);
+  history.record(w, true);
+  syncPopulation();
   updatePlay();
   drawDetails();
+  statsView.update(history);
   draw();
 }
-$("#toggle").onclick = toggle;
-$("#advance").onclick = advance;
+$("#toggle").onclick = $("#inspector-toggle").onclick = toggle;
+$("#advance").onclick = $("#inspector-advance").onclick = advance;
+$("#stats-toggle").onclick = toggle;
+$("#stats-advance").onclick = advance;
+$("#open-stats").onclick = () => {
+  statsDialog.showModal();
+  statsView.update(history, true);
+};
 $("#reset").onclick = reset;
 scenarioSelect.onchange = reset;
 individual.onchange = () => selectCreature(Number(individual.value));
@@ -344,11 +410,14 @@ document.querySelectorAll("[data-tab]").forEach(
           el.setAttribute("aria-selected", String(el === button)),
         );
       details.setAttribute("aria-labelledby", button.id);
+      networkView = geneticsView = null;
+      inspector.classList.remove("network-expanded");
       details.innerHTML = "";
       drawDetails();
     }),
 );
 function openInspector() {
+  networkView?.setExpanded(false);
   inspector.showModal();
   drawDetails();
 }
@@ -430,14 +499,17 @@ function loop(now) {
     accumulator += elapsed;
     while (accumulator >= DT) {
       step(w);
+      history.record(w);
       accumulator -= DT;
     }
   }
-  draw();
   if (displayedTick !== w.tick) {
+    syncPopulation();
     drawDetails();
+    statsView.update(history);
     displayedTick = w.tick;
   }
+  draw();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

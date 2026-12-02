@@ -1,6 +1,6 @@
 # Biota · Creature Observatory
 
-Biota runs entirely in the browser. Creatures move continuously across a fixed map rendered with Canvas 2D, and each creature has its own feedforward neural network. The default scenario, **Blackberry Valley**, starts with 12 creatures.
+Biota runs entirely in the browser. Creatures move across a map rendered with Canvas 2D, respond to their senses through individual neural networks, and can have offspring. **Blackberry Valley** starts with 12 adults and the population changes as creatures are born and die.
 
 ## GitHub Pages
 
@@ -28,30 +28,96 @@ Drag to pan. Use the mouse wheel or the **+** and **−** buttons to zoom. **Fit
 
 ## Inspect a creature
 
-Click a creature on the map or open **Inspector** in the header and choose a creature from the list. The inspector opens as a modal over the map. Close it with **Esc**, the close button, or a click outside it. **Follow creature** keeps the camera centered on the selected creature.
+Click a creature on the map or choose one in **Inspector**. **Follow creature** centers the camera on the current selection. If that creature dies, the camera stops following and the inspector retains its final state. **Play**, **Pause**, and **Step** are also available inside the inspector.
 
-- **Status** shows hunger, thirst, and sleepiness after the creature acts, along with its last decision and the result.
-- **Sensors** shows the readings used to choose the action. These include vision by ray, food scent at the left and right probes, trail scent ahead and on both sides, and hearing on both sides. With **Creature sensors** enabled, a dashed circle marks hearing range, lines show vision rays, and purple dots mark scent samples.
-- **Neural network** shows eight hidden neuron activations, six outputs, and the normalized commands. Select a neuron to inspect each connection's contribution and the bias. In the diagram, color indicates the sign and line thickness indicates magnitude.
-- **Scent trails**, under **Map layers**, highlights tiles that creatures crossed. The color identifies the creature that left the trail, and the highlight fades over 18 seconds.
+- **Status** groups health and the life cycle, the four needs, reproduction, and the last decision. It shows the most severe source of damage observed in the step, the network's proposal, the action that took place, and progress for timed activities.
+- **Sensors** shows the inputs used in that decision, including intestinal pressure, reproductive readiness and drive, mating recovery, and directional waste scent. **Creature sensors** draws the selected creature's hearing range, vision rays, and scent probes.
+- **Network** opens on the complete graph of 59 nodes and 630 connections. Hover, focus, or tap a node to read its label and activation. **All** shows every connection. Choose a node in the graph or in **Connections** to highlight its links, and use **Clear** to restore the overview. Width represents absolute weight, color represents its sign, and glow follows contribution or activation magnitude. **Full graph** adds all labels. Use **+** to zoom, scroll or use arrow keys to move around the enlarged graph, and choose **Fit graph** to see the whole circuit again.
+- **Numerical details** shows the selected node's signed weights, contributions, bias, sum, and activation. **What if one input were zero?** compares the outputs and commands from the same recorded decision with one sensor set to zero. It leaves the world state as recorded.
+- **Genetics** shows the input-to-hidden and hidden-to-output weight matrices and separate bias strips. Both use the same fixed scale from −10 to +10. Hover, focus, or tap a cell for its source, destination, and exact weight. Arrow keys move between cells. The display uses the same node and locus IDs as the graph and stays fixed as the selected creature takes steps.
+- **Scent trails** colors tile crossings by creature for 18 seconds. Waste deposits have their own map marker. Activity icons above each creature show eating, drinking, sleeping, mating, and pooping, with a progress ring for the current activity. The red blackberry markers shrink with the remaining portion.
+
+## World statistics
+
+Open **World statistics** from the toolbar. The population chart changes at births and deaths. The food chart sums ripe, unreserved portions, so a half portion counts as 0.5 blackberry. Move the cursor over a chart, tap a point, or use the shared simulated-time slider to read both values. The history starts at step zero, records changes and one-second samples even while the dialog is closed, and starts fresh on **Reset** or a scenario change. Older samples are summarized when the history reaches its storage limit.
 
 ## Reproducible scenarios
 
 | Scenario | What to watch |
 | --- | --- |
-| Blackberry Valley | Twelve creatures share water, fruit, and trails. |
-| Searching for Food | Amora starts six tiles from the fruit, beyond visual range. Scent guides her turn. She eats at step 73, reducing her hunger and stopping the fruit's scent. |
-| Water at the Shore | The center vision ray detects water before Amora is close enough to drink. She approaches the shore and drinks at step 27. |
-| Time to Rest | Amora starts at 96% sleepiness. She stops to rest, recovers, and starts moving again. |
-| Following a Scent Trail | Anil leaves a trail that ends at his location. Amora approaches the trail while Anil is beyond her visual and hearing range. The scent trail layer starts enabled. |
+| Blackberry Valley | Twelve adults begin with distinct seeded genomes. Watch the population, parent IDs, and generations change. |
+| Searching for Food | Scent guides Amora from outside visual range. Eating starts at step 73, reaches 50% at 97, and finishes at 121. |
+| Water at the Shore | The center ray detects water before Amora reaches the shore. Drinking starts at step 27, reaches 50% at 45, and finishes at 63. |
+| Time to Rest | Amora starts at 96% sleepiness. Rest starts at step 1 and finishes at 130, when sleepiness reaches 18%. Amora moves again on step 131. |
+| Following a Scent Trail | Amora follows Anil's trail while he is beyond sight and hearing range. At step 75 she is at approximately (17.83, 8.53), within 0.03 tiles of the trail's center line. |
+| Two Parents | Two adults begin mating at step 1, reach 50% at 37, and have one juvenile at 73. The juvenile first acts at step 74. |
+| Social Trail · High Drive | Amora starts at (12.50, 9.80) and approaches a trail at y = 8.50, reaching (17.40, 8.52) after three seconds. |
+| Social Trail · Recovery | With the same genome, initial pose, and trail, Amora starts in mating recovery and moves away, reaching (13.09, 14.64) after three seconds. |
 
-## Terrain and decisions
+## Simulation rules
 
-`data/world.json` defines the 44 × 30 tile map. Creatures can cross grass (`g`) and dirt (`.`). Food grows on grass. Water (`~`) blocks movement, and creatures can drink at the shore. The simulation tracks food availability, regrowth, and scent deposits separately from terrain. Food regrows 24 seconds after consumption.
+`data/world.json` defines the 44 × 30 map. Circular bodies cross grass and dirt, and can drink at the edge of water. The engine samples all creatures before applying that step's activities or movement. The network proposes an action, and the engine checks reach, availability, and any ongoing activity. For contested fruit, the nearest claimant wins, with lower IDs breaking ties. Eating takes two seconds, drinking takes one and a half, and sleeping lasts three to twelve seconds. An interrupted meal leaves the uneaten portion available. A fully consumed fruit takes 24 seconds to regrow.
 
-In `src/engine.mjs`, every creature samples the same world state before acting. The network uses hand-tuned weights and a tanh hidden layer. It produces turn and speed commands and scores four actions: eat, drink, rest, and keep moving. The engine executes the highest-scoring action and records the result in the same step. If two creatures try to eat the same fruit, the first consumes it and the second records a failed attempt. Creatures ignore their own scent trails and footsteps.
+Hunger, thirst, sleepiness, intestinal pressure, and health stay on a 0–1 scale. Pressure rises by 0.0022 per simulated second and by 0.52 per whole portion digested. Needs above 72% drain health quadratically. Health slowly recovers when all needs are at or below 40% and the creature is clear of damaging exposure. A creature dies when it reaches its genetic lifespan or runs out of health. The death record gives old age or the biggest source of damage in the final step.
 
-The renderer in `src/render.mjs` builds a static terrain image. The `terrainArt` function receives a tile's type, position, and four neighbors, so a tileset can replace the procedural artwork. The interface and controls are in `src/app.mjs`.
+**Poop** is one of the neural network's action outputs. A creature can commit to the one-second action at or above 24% pressure. Completing it relieves up to 72 points of pressure and leaves one deposit. An interruption gives neither relief nor a deposit. The deposit persists if its owner dies. Its intensity falls with distance and over 30 simulated seconds. Left, front, and right waste sensors sample within 3.5 tiles of each probe. Damage affects other creatures within 0.85 tiles of the deposit and is capped at 5.5 health points per second across overlapping deposits. Deposits enter the sensory and damage calculations on the following step.
+
+Creatures become adults at 15% of their genetic lifespan. To mate, two healthy and ready adults must both choose the action within 1.35 tiles and have a clear route between them. Nearer pairs take priority, with IDs breaking ties. Mating takes three seconds and requires a nearby land position with room for the offspring. A successful birth costs each parent 16 points of hunger, 17 of thirst, and 12 of sleepiness, and starts a 30-second recovery. The network receives readiness, partner proximity, reproductive drive, and the fraction of recovery time remaining. Drive grows gradually in adults outside of recovery, and a successful mating resets it. Genes can combine these states with trail, vision, and hearing inputs to change steering. Steering near partners and waste comes from the network's outputs.
+
+The version 2 genome stores 652 loci in a dense 37-to-14-to-8 network, with one locus for every weight and bias. The hidden layer uses tanh and the output layer is linear. A version 1 genome is migrated by stable source and destination IDs. New loci are zero, and the new action becomes eligible when its output row has a nonzero locus. Existing output values, decisions, colors, and lifespan are preserved. Skin color, iris color, and the four-to-eight-minute lifespan still come from the projection over the original locus set. Founders vary across the expanded genome. Offspring inherit each locus from either parent with equal probability. Mutation defaults to 1% per locus with offsets up to ±0.09. Terrain and scenario setup use a separate random stream from inheritance.
+
+`src/engine.mjs` advances the world, `src/network.mjs` defines genomes and runs the neural network, and `src/render.mjs` draws the map. `src/network-view.mjs` and `src/genetics-view.mjs` present the circuit and genome. `src/world-stats.mjs` collects and displays world history.
+
+## Social and waste calibration
+
+```sh
+node scripts/calibrate.mjs --social 42 17 73 11 101
+```
+
+The guided runs report coordinates once per second. The paired social scenarios start 1.30 tiles from the trail. After three seconds, high drive brings the creature within 0.02 tiles, while recovery takes it 6.14 tiles from the trail. With high drive and the trail removed, it ends 3.47 tiles from where that trail would have been. Placing waste directly on the high-drive route at (14.80, 8.55) leaves the creature 0.08 tiles from the deposit at its closest point and reduces health to 98.64%.
+
+The waste assay places a deposit beside the initial route and repeats it with five seeded founder genomes. With their original H10-to-turn weight, all five pass 1.80–1.83 tiles away. Setting only that weight to zero brings every variant inside the damage radius, with 17–23 exposed steps. Reversing its sign brings them within 0.005–0.041 tiles of the deposit and results in 23 exposed steps per variant. The script reports trajectories, closest distances, and health for the clean route and all three waste conditions.
+
+## Valley calibration
+
+Run the matched-seed experiment with Node.js.
+
+```sh
+node scripts/calibrate.mjs 600 42 17 73
+```
+
+Each trial uses the same terrain, founder genomes, starting positions, needs, and initial fruit as its paired control. The control keeps recombination and changes the mutation rate to zero. The trials span ten simulated minutes.
+
+| Seed | Mutation | Births | Waste deposits | Matured offspring | Max generation | Alive at end / peak | Deaths by cause¹ | Mean age at death | Engine steps/s | p95 near peak |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 42 | 1% | 284 | 389 | 218 | 13 | 213 / 213 | 40 / 0 / 0 / 0 / 0 / 43 | 196.3 s | 318 | 12.50 ms |
+| 42 | 0% | 494 | 497 | 392 | 13 | 367 / 367 | 61 / 14 / 0 / 0 / 0 / 64 | 200.5 s | 222 | 23.22 ms |
+| 17 | 1% | 248 | 404 | 199 | 12 | 172 / 172 | 57 / 4 / 0 / 0 / 0 / 27 | 198.5 s | 432 | 10.31 ms |
+| 17 | 0% | 362 | 455 | 276 | 12 | 286 / 286 | 42 / 2 / 0 / 0 / 0 / 44 | 216.4 s | 253 | 18.27 ms |
+| 73 | 1% | 283 | 466 | 228 | 12 | 205 / 205 | 44 / 7 / 0 / 0 / 1 / 38 | 204.8 s | 389 | 11.89 ms |
+| 73 | 0% | 421 | 476 | 331 | 14 | 321 / 321 | 51 / 9 / 0 / 0 / 0 / 52 | 200.9 s | 265 | 19.80 ms |
+
+¹ Thirst / hunger / sleep deprivation / bowel pressure / waste exposure / old age.
+
+All six populations had births and waste deposits, and all survived to the end of the trial. The mutation runs produced fewer births than their matched controls over these ten minutes. The trial measures births over a fixed window. Long-term adaptation remains undetermined.
+
+The engine was timed in Node.js 22.23.2 on arm64. The 95th percentile for engine steps at or above 90% of each run's peak population was at most 23.22 ms. A separate local Chrome run with the network open and 12 founders averaged 23.8 simulated steps/s. Browser rendering cost at larger populations was outside the engine measurement.
+
+### Matched survival cohorts
+
+```sh
+node scripts/calibrate.mjs --cohorts 42 17 73
+```
+
+For each seed, the 12 founder genomes and the first 12 genomes born in generation 2 or later were placed into separate copies of the same map. Both groups started at age 72 seconds with matched positions, orientation, needs, and resources. Reproduction was disabled in both copies during the 120-second assay. Each group's 36 placements reuse its 12 genomes across three rotations of starting positions.
+
+| Seed | Founder survivors / 36 | Descendant survivors / 36 | Mean time among founder deaths | Mean time among descendant deaths |
+| --- | ---: | ---: | ---: | ---: |
+| 42 | 26 | 24 | 90.7 s | 92.5 s |
+| 17 | 21 | 26 | 98.3 s | 100.7 s |
+| 73 | 27 | 28 | 91.0 s | 96.8 s |
+
+The descendant cohorts had fewer survivors in seed 42 and more in seeds 17 and 73. The assay measures short-term survival with reproduction disabled. The mean time is calculated among creatures that died during the assay.
 
 ## Run tests
 
@@ -61,4 +127,4 @@ With Node.js 18 or later, run the test suite from the repository root.
 node --test tests/*.test.mjs
 ```
 
-The tests cover the four behavior scenarios, scent trail readings and expiration, hearing at different speeds and distances, food regrowth, corner and boundary collisions, competing attempts to eat the same fruit, and deterministic resets. The trail test compares two runs that differ only in whether Anil's initial scent deposits are present.
+The tests cover the guided scenarios, dense network calculations, stable genome migration, timed activities, fruit claims and regrowth, observed damage, waste duration and capped exposure, bilateral reproduction and recovery, contrasting trajectories, deterministic inheritance and life events, and the statistics history.

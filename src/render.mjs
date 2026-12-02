@@ -1,4 +1,4 @@
-import { TERRAIN, dist, DT, HEARING, RADIUS } from "./engine.mjs";
+import { TERRAIN, dist, DT, HEARING, RADIUS, stage, wasteFreshness } from "./engine.mjs";
 const TILE = 32;
 const variety = (x, y, s = 0) => {
   const n = Math.sin(x * 127.1 + y * 311.7 + s * 87.9) * 43758.545;
@@ -130,9 +130,84 @@ export function drawCreature(g, c, x, y, r, angle = c.angle) {
     g.beginPath();
     g.ellipse(r * 0.43, side * r * 0.4, r * 0.37, r * 0.32, 0, 0, 7);
     g.fill();
+    g.fillStyle = c.iris;
+    g.beginPath();
+    g.arc(r * 0.55, side * r * 0.4, r * 0.23, 0, 7);
+    g.fill();
     g.fillStyle = "#2c3d32";
     g.beginPath();
-    g.arc(r * 0.59, side * r * 0.4, r * 0.15, 0, 7);
+    g.arc(r * 0.62, side * r * 0.4, r * 0.093, 0, 7);
+    g.fill();
+  }
+  g.restore();
+}
+const glyphPaths = {
+  Comer: ["M12 8c-5-5-10-1-9 5 1 5 4 9 9 7 5 2 8-2 9-7 1-6-4-10-9-5z M12 8c0-4 2-6 6-6-1 3-3 5-6 6", "#a62e4c"],
+  Beber: ["M12 2C9 7 4 12 4 16a8 8 0 0 0 16 0c0-4-5-9-8-14z", "#387a97"],
+  Acasalar: ["M12 21C8 18 2 13 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5-6 10-10 13z", "#a2465a"],
+  "Fazer cocô": ["M5 21h14a3 3 0 0 0 0-6 3 3 0 0 0-2-5c0-3-2-5-5-7 0 3-2 4-4 5a3 3 0 0 0-2 5 4 4 0 1 0-1 8z", "#835036"],
+};
+const glyphs = new Map();
+function drawGlyph(g, kind, x, y, size) {
+  g.save();
+  g.translate(x, y);
+  g.scale(size / 24, size / 24);
+  if (kind === "Descansar") {
+    g.fillStyle = "#605083";
+    g.font = "800 14px system-ui";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText("zzz", 0, 0);
+  } else {
+    const [path, color] = glyphPaths[kind];
+    if (!glyphs.has(kind)) glyphs.set(kind, new Path2D(path));
+    g.translate(-12, -12);
+    g.fillStyle = color;
+    g.fill(glyphs.get(kind));
+  }
+  g.restore();
+}
+function drawActivity(g, creature, scale) {
+  const { kind, elapsed, duration } = creature.activity;
+  const radius = Math.max(10, 0.24 * scale) / scale;
+  const x = creature.x;
+  const y = creature.y - RADIUS - radius - 2 / scale;
+  g.fillStyle = "#fffcf0";
+  g.strokeStyle = "#9ba793";
+  g.lineWidth = 1 / scale;
+  g.beginPath();
+  g.arc(x, y, radius, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  g.strokeStyle = "#426349";
+  g.lineWidth = Math.max(2, 0.045 * scale) / scale;
+  g.beginPath();
+  g.arc(x, y, radius, -Math.PI / 2, (elapsed / duration) * Math.PI * 2 - Math.PI / 2);
+  g.stroke();
+  drawGlyph(g, kind, x, y, radius * 1.35);
+}
+function drawFruit(g, fruit) {
+  const size = Math.sqrt(fruit.portion);
+  g.save();
+  g.translate(fruit.x, fruit.y);
+  g.scale(size, size);
+  g.fillStyle = "#57333555";
+  g.beginPath();
+  g.ellipse(0.025, 0.14, 0.32, 0.10, 0, 0, Math.PI * 2);
+  g.fill();
+  g.lineWidth = 0.07;
+  line(g, "#455d3b", 0, 0, 0.13, -0.32);
+  for (const [x, y, color] of [[-0.14, 0, "#8f2346"], [0.14, 0.065, "#791e3f"], [0, -0.105, "#a6294c"]]) {
+    g.fillStyle = color;
+    g.strokeStyle = "#5c2337";
+    g.lineWidth = 0.045;
+    g.beginPath();
+    g.arc(x, y, 0.153, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.fillStyle = "#f49a9d";
+    g.beginPath();
+    g.arc(x - 0.047, y - 0.051, 0.035, 0, Math.PI * 2);
     g.fill();
   }
   g.restore();
@@ -149,7 +224,8 @@ export class WorldView {
     this.sheet = landscape(w);
     this.fit(w);
     this.fillViewport = true;
-    this.initialFocus = { x: w.creatures[0].x, y: w.creatures[0].y };
+    const first = w.creatures[0];
+    this.initialFocus = first ? { x: first.x, y: first.y } : null;
   }
   fit(w) {
     this.cx = w.width / 2;
@@ -202,7 +278,7 @@ export class WorldView {
       this.cy = frame(this.initialFocus.y, w.height, this.height);
       this.initialFocus = null;
     }
-    if (this.follow) {
+    if (this.follow && c && !c.death) {
       this.cx = c.x;
       this.cy = c.y;
     }
@@ -218,32 +294,25 @@ export class WorldView {
       for (const [key, owners] of w.trails) {
         const x = key % w.width,
           y = Math.floor(key / w.width);
-        for (const [owner, tick] of owners) {
+        for (const { tick, color } of owners.values()) {
           g.globalAlpha = 0.48 * Math.max(0, 1 - ((w.tick - tick) * DT) / 18);
-          g.fillStyle = w.creatures[owner].color;
+          g.fillStyle = color;
           g.fillRect(x + 0.08, y + 0.08, 0.84, 0.84);
         }
         g.globalAlpha = 1;
       }
     }
-    for (const f of w.food) {
-      if (!f.ready) continue;
-      g.strokeStyle = "#526944";
-      g.lineWidth = 0.07;
-      line(g, "#526944", f.x, f.y, 0.13, -0.33);
-      for (const [dx, dy] of [
-        [-0.14, 0],
-        [0.12, 0.06],
-        [0, -0.13],
-      ]) {
-        g.fillStyle = "#86637d";
-        g.beginPath();
-        g.arc(f.x + dx, f.y + dy, 0.135, 0, 7);
-        g.fill();
-        g.stroke();
-      }
+    for (const f of w.food) if (f.ready && f.portion > 0) drawFruit(g, f);
+    for (const waste of w.waste) {
+      g.globalAlpha = wasteFreshness(w, waste);
+      g.fillStyle = "#5d422b44";
+      g.beginPath();
+      g.ellipse(waste.x, waste.y + 0.13, 0.28, 0.12, 0, 0, Math.PI * 2);
+      g.fill();
+      drawGlyph(g, "Fazer cocô", waste.x, waste.y, Math.max(6 / s, 0.46));
     }
-    if (options.sensors) {
+    g.globalAlpha = 1;
+    if (options.sensors && c && !c.death) {
       const a = c.last.sensors,
         o = a.origin;
       g.save();
@@ -276,7 +345,7 @@ export class WorldView {
       g.restore();
     }
     for (const a of w.creatures) {
-      const selected = a.id === c.id;
+      const selected = a.id === c?.id;
       if (selected) {
         g.lineWidth = 1.8 / s;
         g.strokeStyle = "#fffde9";
@@ -289,8 +358,9 @@ export class WorldView {
         g.arc(a.x, a.y, 0.73, 0, 7);
         g.stroke();
       }
-      drawCreature(g, a, a.x, a.y, RADIUS);
+      drawCreature(g, a, a.x, a.y, RADIUS * (stage(a) === "Jovem" ? 0.8 : 1));
     }
+    for (const a of w.creatures) if (a.activity) drawActivity(g, a, s);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   hit(w, px, py) {

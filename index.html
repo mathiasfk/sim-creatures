@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#f4f3e9" />
-    <title>Biota · Observatório de criaturas</title>
+    <meta name="theme-color" content="#f9f9ee" />
+    <title>Biota · Creature Observatory</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <header class="top">
-      <div class="brand">
+      <h1 class="brand" aria-label="Biota">
         <svg viewBox="0 0 32 32" aria-hidden="true">
           <path
             fill="currentColor"
@@ -17,166 +17,101 @@
           />
           <path fill="#f6f5eb" d="M9 13h5v5H9zm10 0h5v5h-5z" />
         </svg>
-        biota
-        <span class="brand-dot">.</span>
+        biota<span class="brand-dot">.</span>
+      </h1>
+      <label class="scenario">
+        <span>Scenario</span>
+        <select id="scenario"></select>
+      </label>
+      <div class="transport" role="group" aria-label="Simulation controls">
+        <button class="primary" id="toggle"></button>
+        <button id="advance" title="Step forward">
+          <span data-icon="step"></span><span class="control-label">Step</span>
+        </button>
+        <button id="reset" title="Reset scenario">
+          <span data-icon="reset"></span><span class="control-label">Reset</span>
+        </button>
       </div>
-      <span class="top-divider"></span>
-      <span class="workspace">Observatório de criaturas</span>
-      <span class="edition">
-        <i></i>
-        Simulador local
-      </span>
+      <div class="toolbar" role="group" aria-label="Tools">
+        <button id="open-inspector" aria-haspopup="dialog" title="Inspector">
+          <span data-icon="scan"></span><span class="control-label">Inspector</span>
+        </button>
+      </div>
     </header>
-    <main>
-      <section class="intro">
-        <div>
-          <div class="eyebrow">
-            <span class="small-line"></span>
-            ECOLOGIA COMPUTACIONAL
-          </div>
-          <h1>Laboratório de campo</h1>
+    <main class="canvas-wrap">
+      <canvas
+        id="world"
+        aria-label="Interactive simulation map. Select a creature to open the inspector."
+        tabindex="0"
+      ></canvas>
+      <div class="map-info">
+        <span class="live" id="live"></span>
+        <span class="time" id="time"></span>
+        <span class="population" id="population"></span>
+      </div>
+      <div class="map-key">
+        <div class="legend" aria-label="Map legend">
+          <span><i class="grass"></i>Grass</span>
+          <span><i class="dirt"></i>Dirt</span>
+          <span><i class="water"></i>Water</span>
+          <span><i class="food"></i>Food</span>
         </div>
-        <label class="scenario">
-          <span>Cenário</span>
-          <select id="scenario" aria-label="Cenário"></select>
+        <div class="map-coords" id="scale"></div>
+      </div>
+      <div class="maptools" role="group" aria-label="Map controls">
+        <button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+        <button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+        <button id="fit" data-icon="fit" aria-label="Fit map" title="Fit map"></button>
+      </div>
+    </main>
+    <dialog class="inspector" id="inspector" aria-labelledby="inspector-title">
+      <header class="panelhead">
+        <div class="panel-title">
+          <span class="glyph" data-icon="scan"></span>
+          <h2 id="inspector-title">Inspector</h2>
+        </div>
+        <form method="dialog">
+          <button id="close-inspector" data-icon="close" aria-label="Close inspector" title="Close inspector" autofocus></button>
+        </form>
+      </header>
+      <div class="profile">
+        <canvas id="portrait" width="60" height="60"></canvas>
+        <div>
+          <label for="individual" id="specimen"></label>
+          <select id="individual"></select>
+        </div>
+        <button
+          id="follow"
+          data-icon="target"
+          aria-label="Follow creature"
+          title="Follow creature"
+          aria-pressed="false"
+        ></button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Creature details">
+        <button id="tab-status" role="tab" aria-controls="details" aria-selected="true" data-tab="status">
+          Status
+        </button>
+        <button id="tab-sensors" role="tab" aria-controls="details" aria-selected="false" data-tab="sensors">
+          Sensors
+        </button>
+        <button id="tab-network" role="tab" aria-controls="details" aria-selected="false" data-tab="network">
+          Neural network
+        </button>
+      </div>
+      <div id="details" role="tabpanel" aria-labelledby="tab-status"></div>
+      <section class="layers">
+        <h3>Map layers</h3>
+        <label>
+          <span><b data-icon="rays"></b>Creature sensors</span>
+          <input id="sensors" type="checkbox" checked />
+        </label>
+        <label>
+          <span><b data-icon="trail"></b>Scent trails</span>
+          <input id="trails" type="checkbox" />
         </label>
       </section>
-      <div class="layout">
-        <section class="world-panel">
-          <header class="panelhead">
-            <div class="panel-title">
-              <span class="glyph" data-icon="map"></span>
-              <h2 id="map-name">Vale das Amoras</h2>
-            </div>
-            <span class="live" id="live">
-              <i></i>
-              Em execução
-            </span>
-          </header>
-          <div class="canvas-wrap">
-            <canvas
-              id="world"
-              aria-label="Mapa interativo da simulação. Selecione uma criatura no mapa ou no inspetor."
-              tabindex="0"
-            ></canvas>
-            <div class="maptools">
-              <button id="zoom-in" aria-label="Aproximar" title="Aproximar">
-                +
-              </button>
-              <button id="zoom-out" aria-label="Afastar" title="Afastar">
-                −
-              </button>
-              <button
-                id="fit"
-                data-icon="fit"
-                aria-label="Enquadrar mapa"
-                title="Enquadrar mapa"
-              ></button>
-            </div>
-            <div class="map-coords" id="scale"></div>
-          </div>
-          <div class="transport">
-            <button class="primary" id="toggle"></button>
-            <button
-              id="advance"
-              data-icon="step"
-              title="Avançar um passo"
-              aria-label="Avançar um passo"
-            ></button>
-            <button
-              id="reset"
-              data-icon="reset"
-              title="Reiniciar cenário"
-              aria-label="Reiniciar cenário"
-            ></button>
-            <span class="time" id="time"></span>
-          </div>
-          <div class="legend">
-            <span>
-              <i class="grass"></i>
-              Grama
-            </span>
-            <span>
-              <i class="dirt"></i>
-              Terra
-            </span>
-            <span>
-              <i class="water"></i>
-              Água
-            </span>
-            <span>
-              <i class="food"></i>
-              Alimento
-            </span>
-            <span class="population" id="population"></span>
-          </div>
-        </section>
-        <aside class="inspector">
-          <header class="panelhead">
-            <div class="panel-title">
-              <span class="glyph" data-icon="scan"></span>
-              <h2>Inspetor</h2>
-            </div>
-            <span class="tiny">INDIVÍDUO</span>
-          </header>
-          <div class="profile">
-            <canvas id="portrait" width="60" height="60"></canvas>
-            <div>
-              <label for="individual" id="specimen"></label>
-              <select
-                id="individual"
-                aria-label="Criatura selecionada"
-              ></select>
-            </div>
-            <button
-              id="follow"
-              data-icon="target"
-              aria-label="Seguir criatura"
-              title="Seguir criatura"
-              aria-pressed="false"
-            ></button>
-          </div>
-          <div class="tabs" role="tablist" aria-label="Detalhes da criatura">
-            <button role="tab" aria-selected="true" data-tab="estado">
-              Estado
-            </button>
-            <button role="tab" aria-selected="false" data-tab="sensores">
-              Sensores
-            </button>
-            <button role="tab" aria-selected="false" data-tab="rede">
-              Rede neural
-            </button>
-          </div>
-          <div id="details" role="tabpanel"></div>
-          <section class="layers">
-            <h3>Camadas do mapa</h3>
-            <label>
-              <span>
-                <b data-icon="rays"></b>
-                Sensores da criatura
-              </span>
-              <input id="sensors" type="checkbox" checked />
-            </label>
-            <label>
-              <span>
-                <b data-icon="trail"></b>
-                Rastros de cheiro
-              </span>
-              <input id="trails" type="checkbox" />
-            </label>
-          </section>
-        </aside>
-      </div>
-      <footer>
-        <span>
-          <i></i>
-          BIOTA
-          <em>/</em>
-          SIMULAÇÃO DE ECOSSISTEMA
-        </span>
-        <span>V1.0</span>
-      </footer>
-    </main>
+    </dialog>
     <script type="module" src="src/app.mjs"></script>
   </body>
 </html>

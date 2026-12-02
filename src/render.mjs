@@ -147,10 +147,17 @@ export class WorldView {
   }
   reset(w) {
     this.sheet = landscape(w);
+    this.fit(w);
+    this.fillViewport = true;
+    this.initialFocus = { x: w.creatures[0].x, y: w.creatures[0].y };
+  }
+  fit(w) {
     this.cx = w.width / 2;
     this.cy = w.height / 2;
     this.zoom = 1;
     this.follow = false;
+    this.fillViewport = false;
+    this.initialFocus = null;
   }
   coords(px, py) {
     return {
@@ -181,12 +188,24 @@ export class WorldView {
       el.width = pw;
       el.height = ph;
     }
+    const scaleX = this.width / w.width;
+    const scaleY = this.height / w.height;
+    this.fitScale = Math.min(scaleX, scaleY);
+    this.scale =
+      (this.fillViewport ? Math.max(scaleX, scaleY) : this.fitScale) * this.zoom;
+    if (this.initialFocus) {
+      const frame = (position, span, pixels) => {
+        const half = pixels / (2 * this.scale);
+        return Math.min(span - half, Math.max(half, position));
+      };
+      this.cx = frame(this.initialFocus.x, w.width, this.width);
+      this.cy = frame(this.initialFocus.y, w.height, this.height);
+      this.initialFocus = null;
+    }
     if (this.follow) {
       this.cx = c.x;
       this.cy = c.y;
     }
-    this.scale =
-      Math.min(this.width / w.width, this.height / w.height) * this.zoom;
     const s = this.scale;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = "#d6ddc3";

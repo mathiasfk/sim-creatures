@@ -1,60 +1,64 @@
-# Biota · Laboratório de campo
+# Biota · Creature Observatory
 
-Simulador de criaturas em português, com mapa fixo, movimento contínuo em Canvas 2D e uma rede neural feedforward por criatura. A simulação roda inteiramente no navegador. A demonstração principal abre com 12 indivíduos no Vale das Amoras.
+Biota runs entirely in the browser. Creatures move continuously across a fixed map rendered with Canvas 2D, and each creature has its own feedforward neural network. The default scenario, **Blackberry Valley**, starts with 12 creatures.
 
 ## GitHub Pages
 
-Abra o simulador em [mathiasfk.github.io/sim-creatures](https://mathiasfk.github.io/sim-creatures/).
+Open the simulator at [mathiasfk.github.io/sim-creatures](https://mathiasfk.github.io/sim-creatures/).
 
-O workflow **GitHub Pages** publica a `main` na raiz do site a cada push. A fonte de publicação em **Settings → Pages** é **GitHub Actions**.
+The **GitHub Pages** workflow publishes `main` to the site root on every push. The publishing source under **Settings → Pages** is **GitHub Actions**.
 
-Cada PR aberto contra a `main` a partir de uma branch do próprio repositório ganha uma pré-visualização em `https://mathiasfk.github.io/sim-creatures/previews/pr-N/`, em que `N` é o número do PR. Cada push na branch atualiza a pré-visualização. Após o merge ou fechamento do PR, a publicação seguinte remove a pasta e o link da prévia. Os links ficam no resumo da execução do workflow e no [índice de pré-visualizações](https://mathiasfk.github.io/sim-creatures/previews/).
+Each pull request opened against `main` from a branch in this repository gets a preview at `https://mathiasfk.github.io/sim-creatures/previews/pr-N/`, where `N` is the pull request number. Pushes to the branch update the preview. After the pull request is merged or closed, the next deployment removes its preview and link. Find the links in the workflow run summary or in the [preview index](https://mathiasfk.github.io/sim-creatures/previews/).
 
-## Executar localmente
+## Run locally
 
-Na raiz do projeto, inicie um servidor de arquivos estáticos com Python 3.
+From the repository root, start a static file server with Python 3.
 
 ```sh
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Abra [o simulador local](http://127.0.0.1:8765) em um navegador moderno. O projeto usa módulos JavaScript nativos e lê o mapa via HTTP.
+Open the [local simulator](http://127.0.0.1:8765) in a modern browser. The project uses native JavaScript modules and loads the map over HTTP.
 
-## Observar um indivíduo
+## Map and controls
 
-Clique em uma criatura no mapa ou escolha seu nome no inspetor. O botão de mira acompanha a criatura selecionada. Arraste para mover a câmera, use a roda do mouse ou os botões para ajustar o zoom e clique em **Enquadrar mapa** para restaurar a visão geral. Com o mapa em foco, as setas movem a câmera e a barra de espaço pausa ou retoma.
+The map fills the browser window below the header. Use the **Scenario** selector to switch scenarios. **Pause** and **Play** control playback at 24 steps per second. **Step** pauses and advances exactly one step. **Reset** recreates the current scenario with the same seed. Blackberry Valley starts running, and the other scenarios start paused.
 
-A simulação avança a 24 passos por segundo. **Avançar um passo** pausa e executa exatamente um passo. **Reiniciar cenário** recria o mundo com a mesma semente. A demonstração principal começa em execução e os cenários de comportamento abrem pausados.
+Drag to pan. Use the mouse wheel or the **+** and **−** buttons to zoom. **Fit map** brings the entire map into view. With the map focused, the arrow keys pan and Space pauses or resumes playback.
 
-- **Estado** mostra fome, sede e sono após a ação, junto da decisão e seu resultado.
-- **Sensores** mostra as leituras usadas para escolher a ação, inclusive visão por raio, cheiro bilateral de alimento, cheiro de rastro à frente e nas laterais e audição bilateral. No mapa, o círculo tracejado marca o alcance auditivo, as linhas marcam os raios visuais e os pontos roxos marcam as amostras de odor.
-- **Rede neural** mostra as ativações dos oito neurônios ocultos, as seis saídas e os comandos normalizados. Selecione um neurônio para inspecionar a contribuição de cada conexão e do viés. No diagrama, cor indica sinal e espessura indica magnitude.
-- **Rastros de cheiro** revela os tiles atravessados. A cor identifica a criatura que deixou o rastro e a opacidade cai ao longo de 18 segundos.
+## Inspect a creature
 
-## Cenários reproduzíveis
+Click a creature on the map or open **Inspector** in the header and choose a creature from the list. The inspector opens as a modal over the map. Close it with **Esc**, the close button, or a click outside it. **Follow creature** keeps the camera centered on the selected creature.
 
-| Cenário            | O que observar                                                                                                                                                             |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Vale das Amoras    | Doze criaturas compartilham água, frutos e trilhas.                                                                                                                        |
-| Busca por alimento | Amora começa a seis tiles do fruto, fora do alcance visual. O cheiro lateral corrige seu giro. Ela come no passo 73, reduz a fome e interrompe a emissão de odor do fruto. |
-| Água na margem     | O raio central detecta água antes do alcance de bebida. Amora se aproxima e bebe no passo 27.                                                                              |
-| Hora do descanso   | Com sono inicial de 96%, Amora escolhe descansar, fica parada, recupera energia e retoma o movimento.                                                                      |
-| Na pista do rastro | Anil deixou um rastro que termina junto dele. Amora se aproxima da trilha enquanto Anil está fora do alcance de sua visão e audição. A camada de rastros começa ligada.    |
+- **Status** shows hunger, thirst, and sleepiness after the creature acts, along with its last decision and the result.
+- **Sensors** shows the readings used to choose the action. These include vision by ray, food scent at the left and right probes, trail scent ahead and on both sides, and hearing on both sides. With **Creature sensors** enabled, a dashed circle marks hearing range, lines show vision rays, and purple dots mark scent samples.
+- **Neural network** shows eight hidden neuron activations, six outputs, and the normalized commands. Select a neuron to inspect each connection's contribution and the bias. In the diagram, color indicates the sign and line thickness indicates magnitude.
+- **Scent trails**, under **Map layers**, highlights tiles that creatures crossed. The color identifies the creature that left the trail, and the highlight fades over 18 seconds.
 
-## Mapa e decisões
+## Reproducible scenarios
 
-O arquivo `data/world.json` descreve os 44 × 30 tiles do terreno. Grama (`g`) permite a passagem e o crescimento de alimento, terra (`.`) permite a passagem e água (`~`) bloqueia o corpo e permite beber junto à margem. Disponibilidade de comida, tempo de rebrote e depósitos de odor ficam separados do terreno. O alimento volta 24 segundos após o consumo.
+| Scenario | What to watch |
+| --- | --- |
+| Blackberry Valley | Twelve creatures share water, fruit, and trails. |
+| Searching for Food | Amora starts six tiles from the fruit, beyond visual range. Scent guides her turn. She eats at step 73, reducing her hunger and stopping the fruit's scent. |
+| Water at the Shore | The center vision ray detects water before Amora is close enough to drink. She approaches the shore and drinks at step 27. |
+| Time to Rest | Amora starts at 96% sleepiness. She stops to rest, recovers, and starts moving again. |
+| Following a Scent Trail | Anil leaves a trail that ends at his location. Amora approaches the trail while Anil is beyond her visual and hearing range. The scent trail layer starts enabled. |
 
-Em `src/engine.mjs`, todas as criaturas amostram o mesmo estado do mundo antes de agir. A rede aplica pesos manuais, usa tanh na camada oculta e produz comandos de giro e velocidade, além de pontuar comer, beber, descansar e continuar. O motor executa a escolha vencedora e registra o resultado no mesmo passo. Se duas criaturas escolherem o mesmo fruto, a primeira o consome e a segunda registra a falha. Cada criatura ignora o próprio rastro e os próprios passos.
+## Terrain and decisions
 
-O renderizador em `src/render.mjs` monta uma imagem estática do terreno. A função `terrainArt` recebe o tipo de tile, sua posição e os quatro vizinhos, o que permite substituir o desenho procedural por recortes de um tileset. A interface e os controles ficam em `src/app.mjs`.
+`data/world.json` defines the 44 × 30 tile map. Creatures can cross grass (`g`) and dirt (`.`). Food grows on grass. Water (`~`) blocks movement, and creatures can drink at the shore. The simulation tracks food availability, regrowth, and scent deposits separately from terrain. Food regrows 24 seconds after consumption.
 
-## Verificar
+In `src/engine.mjs`, every creature samples the same world state before acting. The network uses hand-tuned weights and a tanh hidden layer. It produces turn and speed commands and scores four actions: eat, drink, rest, and keep moving. The engine executes the highest-scoring action and records the result in the same step. If two creatures try to eat the same fruit, the first consumes it and the second records a failed attempt. Creatures ignore their own scent trails and footsteps.
 
-Com Node.js 18 ou posterior, rode a suíte a partir da raiz.
+The renderer in `src/render.mjs` builds a static terrain image. The `terrainArt` function receives a tile's type, position, and four neighbors, so a tileset can replace the procedural artwork. The interface and controls are in `src/app.mjs`.
+
+## Run tests
+
+With Node.js 18 or later, run the test suite from the repository root.
 
 ```sh
 node --test tests/*.test.mjs
 ```
 
-Os testes cobrem os quatro comportamentos, leitura e expiração de rastros, audição por velocidade e distância, rebrote, colisão com quinas e bordas, disputa simultânea pelo mesmo alimento e repetibilidade do reset. O teste de trilha compara duas execuções idênticas, uma com os depósitos iniciais de Anil e outra com esses depósitos removidos.
+The tests cover the four behavior scenarios, scent trail readings and expiration, hearing at different speeds and distances, food regrowth, corner and boundary collisions, competing attempts to eat the same fruit, and deterministic resets. The trail test compares two runs that differ only in whether Anil's initial scent deposits are present.

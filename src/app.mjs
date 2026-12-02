@@ -2,7 +2,7 @@ import { createWorld, step, SCENARIOS, DT } from "./engine.mjs";
 import { WorldView, drawCreature } from "./render.mjs";
 const $ = (s) => document.querySelector(s);
 const paths = {
-  map: "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16",
+  close: "M6 6l12 12 M18 6L6 18",
   scan: "M8 3H3v5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
   target:
     "M12 2v4 M12 18v4 M2 12h4 M18 12h4 M5 12a7 7 0 1 0 14 0 7 7 0 1 0-14 0",
@@ -17,6 +17,64 @@ const paths = {
   thirst: "M12 3s-7 8-7 12a7 7 0 1 0 14 0c0-4-7-12-7-12z",
   sleep: "M17 4a8 8 0 1 0 3 13A9 9 0 0 1 17 4z",
 };
+const scenarioLabels = {
+  vale: "Blackberry Valley",
+  food: "Searching for Food",
+  water: "Water at the Shore",
+  rest: "Time to Rest",
+  trail: "Following a Scent Trail",
+};
+const engineLabels = {
+  Fome: "Hunger",
+  Sede: "Thirst",
+  Sono: "Sleepiness",
+  "Comida próxima": "Food in reach",
+  "Água na margem": "At the shore",
+  Oscilação: "Oscillation",
+  Apetite: "Appetite",
+  Hidratação: "Hydration",
+  Fadiga: "Fatigue",
+  "Comida à esquerda": "Food to the left",
+  "Pista à esquerda": "Trail to the left",
+  "Água à esquerda": "Water to the left",
+  Exploração: "Exploration",
+  "Caminho à frente": "Path ahead",
+  Giro: "Turn",
+  Velocidade: "Speed",
+  Comer: "Eat",
+  Beber: "Drink",
+  Descansar: "Rest",
+  Continuar: "Keep moving",
+  Aguardando: "Waiting",
+  "Pronto para o primeiro passo": "Ready for the first step",
+  "Alimento consumido": "Ate food",
+  "Fome já saciada": "Already full",
+  "Sem alimento ao alcance": "No food in reach",
+  "Bebeu na margem": "Drank at the shore",
+  "Sede já saciada": "Already hydrated",
+  "Longe da margem": "Too far from the shore",
+  "Recuperando energia": "Recovering energy",
+  "Em movimento": "Moving",
+  "Passagem bloqueada": "Path blocked",
+};
+const sensorLabels = {
+  Odor: ["Food scent", "Food scent"],
+  Rastro: ["Trail", "Scent trail"],
+  Som: ["Sound", "Footsteps"],
+  Grama: ["Grass", "Vision · grass"],
+  Terra: ["Dirt", "Vision · dirt"],
+  Água: ["Water", "Vision · water"],
+  Comida: ["Food", "Vision · food"],
+  Criatura: ["Creature", "Vision · creature"],
+};
+const directionLabels = { E: "L", C: "C", F: "F", D: "R" };
+function engineLabel(name) {
+  if (Object.hasOwn(engineLabels, name)) return engineLabels[name];
+  const [sensor, direction] = name.split(" ");
+  return sensorLabels[sensor]
+    ? sensorLabels[sensor][0] + " " + directionLabels[direction]
+    : name;
+}
 function icon(key) {
   return (
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
@@ -28,13 +86,13 @@ document
   .querySelectorAll("[data-icon]")
   .forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
 const map = await fetch("./data/world.json").then((r) => {
-  if (!r.ok) throw Error("Não foi possível carregar o mapa");
+  if (!r.ok) throw Error("Could not load the map");
   return r.json();
 });
 let w,
   selected = 0,
   playing = true,
-  tab = "estado",
+  tab = "status",
   accumulator = 0,
   previous = performance.now(),
   inspectedNode = "Giro",
@@ -42,10 +100,12 @@ let w,
 const view = new WorldView($("#world"));
 const scenarioSelect = $("#scenario"),
   individual = $("#individual"),
-  details = $("#details");
-for (const [id, name] of Object.entries(SCENARIOS))
-  scenarioSelect.add(new Option(name, id));
-const num = (v) => v.toFixed(2).replace(".", ",");
+  details = $("#details"),
+  inspector = $("#inspector"),
+  canvas = $("#world");
+for (const id of Object.keys(SCENARIOS))
+  scenarioSelect.add(new Option(scenarioLabels[id], id));
+const num = (v) => v.toFixed(2);
 const signed = (v) => (v > 0 ? "+" : "") + num(v);
 const rows = (entries) =>
   '<dl class="data-list">' +
@@ -54,9 +114,9 @@ const rows = (entries) =>
 function updatePlay() {
   const live = $("#live");
   live.classList.toggle("paused", !playing);
-  live.innerHTML = "<i></i>" + (playing ? "Em execução" : "Pausado");
+  live.textContent = playing ? "Running" : "Paused";
   $("#toggle").innerHTML =
-    icon(playing ? "pause" : "play") + (playing ? "Pausar" : "Retomar");
+    icon(playing ? "pause" : "play") + (playing ? "Pause" : "Play");
 }
 function setFollow(on) {
   view.follow = on;
@@ -66,7 +126,7 @@ function selectCreature(id) {
   selected = id;
   individual.value = String(id);
   const c = w.creatures[id];
-  $("#specimen").textContent = "ESPÉCIME " + String(id + 1).padStart(2, "0");
+  $("#specimen").textContent = "SPECIMEN " + String(id + 1).padStart(2, "0");
   const g = $("#portrait").getContext("2d");
   g.clearRect(0, 0, 60, 60);
   drawCreature(g, c, 30, 30, 15, -0.4);
@@ -80,9 +140,8 @@ function reset() {
   previous = performance.now();
   playing = w.scenario === "vale";
   updatePlay();
-  $("#map-name").textContent = SCENARIOS[w.scenario];
   $("#population").textContent =
-    w.creatures.length + " criatura" + (w.creatures.length === 1 ? "" : "s");
+    w.creatures.length + " creature" + (w.creatures.length === 1 ? "" : "s");
   individual.replaceChildren(
     ...w.creatures.map((c) => new Option(c.name, c.id)),
   );
@@ -111,17 +170,17 @@ function metric(name, key, val, color) {
 }
 function decision(frame) {
   return (
-    '<div class="decision"><h3>Última decisão</h3><div class="decision-box"><small>PASSO ' +
+    '<div class="decision"><h3>Last decision</h3><div class="decision-box"><small>STEP ' +
     frame.tick +
     "</small><strong>" +
-    frame.action +
+    engineLabel(frame.action) +
     "</strong><span>" +
-    frame.result +
+    engineLabel(frame.result) +
     "</span></div></div>"
   );
 }
 function networkDiagram(node) {
-  const terms = [...node.terms, { source: "Viés", value: node.bias }];
+  const terms = [...node.terms, { source: "Bias", value: node.bias }];
   const height = Math.max(56, terms.length * 21 + 14);
   const center = height / 2;
   const largest = Math.max(1, ...terms.map((t) => Math.abs(t.value)));
@@ -131,42 +190,41 @@ function networkDiagram(node) {
       const strength = Math.abs(t.value) / largest;
       const color =
         t.value > 0 ? "#4b8568" : t.value < 0 ? "#ac6851" : "#b1b8a6";
-      return `<text x="3" y="${y + 3}">${t.source}</text><circle cx="110" cy="${y}" r="2.4" fill="${color}"/><path d="M112 ${y} C139 ${y} 150 ${center} 173 ${center}" fill="none" stroke="${color}" opacity="${0.4 + 0.6 * strength}" stroke-width="${1 + 2.5 * strength}"/>`;
+      return `<text x="3" y="${y + 3}">${engineLabel(t.source)}</text><circle cx="110" cy="${y}" r="2.4" fill="${color}"/><path d="M112 ${y} C139 ${y} 150 ${center} 173 ${center}" fill="none" stroke="${color}" opacity="${0.4 + 0.6 * strength}" stroke-width="${1 + 2.5 * strength}"/>`;
     })
     .join("");
-  return `<figure class="network-figure"><svg viewBox="0 0 282 ${height}" role="img" aria-label="Contribuições para ${node.name}. Valores detalhados abaixo.">${connections}<circle cx="175" cy="${center}" r="4" fill="#456149"/><text x="183" y="${center + 3}">${node.name}</text></svg><figcaption><span>+ positiva</span><span>− negativa</span><span>0 neutra</span></figcaption></figure>`;
+  return `<figure class="network-figure"><svg viewBox="0 0 282 ${height}" role="img" aria-label="Contributions to ${engineLabel(node.name)}. Detailed values below.">${connections}<circle cx="175" cy="${center}" r="4" fill="#456149"/><text x="183" y="${center + 3}">${engineLabel(node.name)}</text></svg><figcaption><span>+ positive</span><span>− negative</span><span>0 neutral</span></figcaption></figure>`;
 }
 function drawDetails() {
+  const t = Math.floor(w.tick * DT);
+  $("#time").textContent =
+    String(Math.floor(t / 60)).padStart(2, "0") +
+    ":" +
+    String(t % 60).padStart(2, "0") +
+    " · Step " +
+    w.tick;
+  if (!inspector.open) return;
   const c = w.creatures[selected],
     frame = c.last,
     inputs = frame.sensors.input;
-  if (tab === "estado") {
+  if (tab === "status") {
     details.innerHTML =
-      "<h3>Necessidades</h3>" +
-      metric("Fome", "hunger", c.hunger, "#b89452") +
-      metric("Sede", "thirst", c.thirst, "#6e9fa9") +
-      metric("Sono", "sleep", c.sleep, "#9d88ab") +
+      "<h3>Needs</h3>" +
+      metric("Hunger", "hunger", c.hunger, "#b89452") +
+      metric("Thirst", "thirst", c.thirst, "#6e9fa9") +
+      metric("Sleepiness", "sleep", c.sleep, "#9d88ab") +
       decision(frame);
   }
-  if (tab === "sensores") {
+  if (tab === "sensors") {
     details.innerHTML =
-      "<h3>Leituras do passo " +
+      "<h3>Readings at step " +
       frame.tick +
-      '</h3><div class="subsection">Intensidade por direção</div><table class="sensor-grid"><thead><tr><th>Canal</th><th>Esq.</th><th>Frente</th><th>Dir.</th></tr></thead><tbody>' +
-      [
-        ["Odor", "Alimento"],
-        ["Rastro", "Rastro"],
-        ["Som", "Passos"],
-        ["Grama", "Visão · grama"],
-        ["Terra", "Visão · terra"],
-        ["Água", "Visão · água"],
-        ["Comida", "Visão · comida"],
-        ["Criatura", "Visão · criatura"],
-      ]
+      '</h3><div class="subsection">Intensity by direction</div><table class="sensor-grid"><thead><tr><th>Channel</th><th>Left</th><th>Front</th><th>Right</th></tr></thead><tbody>' +
+      Object.entries(sensorLabels)
         .map(
-          ([key, label]) =>
+          ([key, [, channel]]) =>
             "<tr><td>" +
-            label +
+            channel +
             "</td>" +
             ["E", key === "Rastro" ? "F" : "C", "D"]
               .map(
@@ -183,31 +241,31 @@ function drawDetails() {
         .join("") +
       "</tbody></table>" +
       rows([
-        ["Alimento ao alcance", inputs["Comida próxima"] ? "Sim" : "Não"],
-        ["Junto à margem", inputs["Água na margem"] ? "Sim" : "Não"],
+        ["Food in reach", inputs["Comida próxima"] ? "Yes" : "No"],
+        ["At the shore", inputs["Água na margem"] ? "Yes" : "No"],
       ]) +
       decision(frame);
   }
-  if (tab === "rede") {
+  if (tab === "network") {
     const nodes = [...frame.brain.middle, ...frame.brain.out],
       node = nodes.find((n) => n.name === inspectedNode) || nodes[0];
     const values =
-      "<h3>Ativações do passo " +
+      "<h3>Activations at step " +
       frame.tick +
-      '</h3><div class="subsection">Camada oculta · tanh</div>' +
-      rows(frame.brain.middle.map((n) => [n.name, signed(n.value)])) +
-      '<div class="subsection">Saídas lineares</div>' +
-      rows(frame.brain.out.map((n) => [n.name, signed(n.value)])) +
-      '<div class="subsection">Comandos normalizados</div>' +
+      '</h3><div class="subsection">Hidden layer · tanh</div>' +
+      rows(frame.brain.middle.map((n) => [engineLabel(n.name), signed(n.value)])) +
+      '<div class="subsection">Linear outputs</div>' +
+      rows(frame.brain.out.map((n) => [engineLabel(n.name), signed(n.value)])) +
+      '<div class="subsection">Normalized commands</div>' +
       rows([
-        ["Giro", signed(frame.brain.turn)],
-        ["Velocidade", num(frame.brain.speed)],
+        ["Turn", signed(frame.brain.turn)],
+        ["Speed", num(frame.brain.speed)],
       ]);
     if (!details.querySelector("#node")) {
       details.innerHTML =
-        '<div id="activations"></div><h3>Contribuições assinadas</h3><select class="brain-select" id="node" aria-label="Neurônio inspecionado"></select><div id="contributions"></div><div id="network-decision"></div>';
+        '<div id="activations"></div><h3>Signed contributions</h3><select class="brain-select" id="node" aria-label="Neuron to inspect"></select><div id="contributions"></div><div id="network-decision"></div>';
       const select = $("#node");
-      nodes.forEach((n) => select.add(new Option(n.name, n.name)));
+      nodes.forEach((n) => select.add(new Option(engineLabel(n.name), n.name)));
       select.value = node.name;
       select.onchange = () => {
         inspectedNode = select.value;
@@ -218,20 +276,13 @@ function drawDetails() {
     $("#contributions").innerHTML =
       networkDiagram(node) +
       rows([
-        ["Viés", signed(node.bias)],
-        ...node.terms.map((t) => [t.source, signed(t.value)]),
-        ["Soma", signed(node.sum)],
-        ["Ativação", signed(node.value)],
+        ["Bias", signed(node.bias)],
+        ...node.terms.map((t) => [engineLabel(t.source), signed(t.value)]),
+        ["Sum", signed(node.sum)],
+        ["Activation", signed(node.value)],
       ]);
     $("#network-decision").innerHTML = decision(frame);
   }
-  const t = Math.floor(w.tick * DT);
-  $("#time").textContent =
-    String(Math.floor(t / 60)).padStart(2, "0") +
-    ":" +
-    String(t % 60).padStart(2, "0") +
-    " · Passo " +
-    w.tick;
 }
 function draw() {
   view.draw(w, w.creatures[selected], {
@@ -243,7 +294,7 @@ function draw() {
     " × " +
     w.height +
     " tiles · " +
-    Math.round(view.zoom * 100) +
+    Math.round((view.scale / view.fitScale) * 100) +
     "%";
 }
 function toggle() {
@@ -280,9 +331,7 @@ $("#zoom-out").onclick = () => {
 };
 $("#fit").onclick = () => {
   setFollow(false);
-  view.zoom = 1;
-  view.cx = w.width / 2;
-  view.cy = w.height / 2;
+  view.fit(w);
   draw();
 };
 document.querySelectorAll("[data-tab]").forEach(
@@ -294,11 +343,24 @@ document.querySelectorAll("[data-tab]").forEach(
         .forEach((el) =>
           el.setAttribute("aria-selected", String(el === button)),
         );
+      details.setAttribute("aria-labelledby", button.id);
       details.innerHTML = "";
       drawDetails();
     }),
 );
-const canvas = $("#world");
+function openInspector() {
+  inspector.showModal();
+  drawDetails();
+}
+$("#open-inspector").onclick = openInspector;
+inspector.onclick = (e) => {
+  if (e.target !== inspector) return;
+  const bounds = inspector.getBoundingClientRect();
+  if (
+    e.clientX < bounds.left || e.clientX >= bounds.right ||
+    e.clientY < bounds.top || e.clientY >= bounds.bottom
+  ) inspector.close();
+};
 const local = (e) => {
   const b = canvas.getBoundingClientRect();
   return [e.clientX - b.left, e.clientY - b.top];
@@ -323,7 +385,11 @@ canvas.onpointermove = (e) => {
 canvas.onpointerup = (e) => {
   if (view.drag && !view.drag.moved) {
     const c = view.hit(w, ...local(e));
-    if (c) selectCreature(c.id);
+    if (c) {
+      canvas.focus();
+      selectCreature(c.id);
+      openInspector();
+    }
   }
   view.drag = null;
   draw();

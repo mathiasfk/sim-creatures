@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f4f3e9" />
+    <title>Biota · Observatório de criaturas</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M4 7h6v3h4V6h7v4h5v4h3v10h-4v4h-5v-4h-8v4H7v-4H3V13h1z"
+          />
+          <path fill="#f6f5eb" d="M9 13h5v5H9zm10 0h5v5h-5z" />
+        </svg>
+        biota
+        <span class="brand-dot">.</span>
+      </div>
+      <span class="top-divider"></span>
+      <span class="workspace">Observatório de criaturas</span>
+      <span class="edition">
+        <i></i>
+        Simulador local
+      </span>
+    </header>
+    <main>
+      <section class="intro">
+        <div>
+          <div class="eyebrow">
+            <span class="small-line"></span>
+            ECOLOGIA COMPUTACIONAL
+          </div>
+          <h1>Laboratório de campo</h1>
+        </div>
+        <label class="scenario">
+          <span>Cenário</span>
+          <select id="scenario" aria-label="Cenário"></select>
+        </label>
+      </section>
+      <div class="layout">
+        <section class="world-panel">
+          <header class="panelhead">
+            <div class="panel-title">
+              <span class="glyph" data-icon="map"></span>
+              <h2 id="map-name">Vale das Amoras</h2>
+            </div>
+            <span class="live" id="live">
+              <i></i>
+              Em execução
+            </span>
+          </header>
+          <div class="canvas-wrap">
+            <canvas
+              id="world"
+              aria-label="Mapa interativo da simulação. Selecione uma criatura no mapa ou no inspetor."
+              tabindex="0"
+            ></canvas>
+            <div class="maptools">
+              <button id="zoom-in" aria-label="Aproximar" title="Aproximar">
+                +
+              </button>
+              <button id="zoom-out" aria-label="Afastar" title="Afastar">
+                −
+              </button>
+              <button
+                id="fit"
+                data-icon="fit"
+                aria-label="Enquadrar mapa"
+                title="Enquadrar mapa"
+              ></button>
+            </div>
+            <div class="map-coords" id="scale"></div>
+          </div>
+          <div class="transport">
+            <button class="primary" id="toggle"></button>
+            <button
+              id="advance"
+              data-icon="step"
+              title="Avançar um passo"
+              aria-label="Avançar um passo"
+            ></button>
+            <button
+              id="reset"
+              data-icon="reset"
+              title="Reiniciar cenário"
+              aria-label="Reiniciar cenário"
+            ></button>
+            <span class="time" id="time"></span>
+          </div>
+          <div class="legend">
+            <span>
+              <i class="grass"></i>
+              Grama
+            </span>
+            <span>
+              <i class="dirt"></i>
+              Terra
+            </span>
+            <span>
+              <i class="water"></i>
+              Água
+            </span>
+            <span>
+              <i class="food"></i>
+              Alimento
+            </span>
+            <span class="population" id="population"></span>
+          </div>
+        </section>
+        <aside class="inspector">
+          <header class="panelhead">
+            <div class="panel-title">
+              <span class="glyph" data-icon="scan"></span>
+              <h2>Inspetor</h2>
+            </div>
+            <span class="tiny">INDIVÍDUO</span>
+          </header>
+          <div class="profile">
+            <canvas id="portrait" width="60" height="60"></canvas>
+            <div>
+              <label for="individual" id="specimen"></label>
+              <select
+                id="individual"
+                aria-label="Criatura selecionada"
+              ></select>
+            </div>
+            <button
+              id="follow"
+              data-icon="target"
+              aria-label="Seguir criatura"
+              title="Seguir criatura"
+              aria-pressed="false"
+            ></button>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Detalhes da criatura">
+            <button role="tab" aria-selected="true" data-tab="estado">
+              Estado
+            </button>
+            <button role="tab" aria-selected="false" data-tab="sensores">
+              Sensores
+            </button>
+            <button role="tab" aria-selected="false" data-tab="rede">
+              Rede neural
+            </button>
+          </div>
+          <div id="details" role="tabpanel"></div>
+          <section class="layers">
+            <h3>Camadas do mapa</h3>
+            <label>
+              <span>
+                <b data-icon="rays"></b>
+                Sensores da criatura
+              </span>
+              <input id="sensors" type="checkbox" checked />
+            </label>
+            <label>
+              <span>
+                <b data-icon="trail"></b>
+                Rastros de cheiro
+              </span>
+              <input id="trails" type="checkbox" />
+            </label>
+          </section>
+        </aside>
+      </div>
+      <footer>
+        <span>
+          <i></i>
+          BIOTA
+          <em>/</em>
+          SIMULAÇÃO DE ECOSSISTEMA
+        </span>
+        <span>V1.0</span>
+      </footer>
+    </main>
+    <script type="module" src="src/app.mjs"></script>
+  </body>
+</html>

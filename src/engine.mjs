@@ -1,3 +1,6 @@
+import { decide, founderGenome, inheritGenome, INPUTS, MUTATION_RATE, phenotype, random, REFERENCE_GENOME, SOCIAL_GENOME } from "./network.mjs";
+export { decide, INPUTS } from "./network.mjs";
+
 export const DT = 1 / 24;
 export const TERRAIN = {
   g: { name: "Grama", walk: true, grows: true, color: "#a7bd76" },
@@ -11,20 +14,6 @@ export const TERRAIN = {
     color: "#83b8b4",
   },
 };
-export const COLORS = [
-  "#d78255",
-  "#6495bf",
-  "#b07eb4",
-  "#d1ac45",
-  "#76a189",
-  "#cc7380",
-  "#9e88b6",
-  "#bf945e",
-  "#699eac",
-  "#9baa5f",
-  "#c88498",
-  "#7396b1",
-];
 export const NAMES = [
   "Amora",
   "Anil",
@@ -45,6 +34,9 @@ export const SCENARIOS = {
   water: "Água na margem",
   rest: "Hora do descanso",
   trail: "Na pista do rastro",
+  reproduction: "Dois pais",
+  social: "Rastro com impulso alto",
+  "social-recovery": "Rastro durante recuperação",
 };
 export const VISION = 3.25,
   HEARING = 3.8,
@@ -53,108 +45,6 @@ export const VISION = 3.25,
 const TAU = 2 * Math.PI,
   clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function generator(seed) {
-  return () => {
-    seed = (1664525 * seed + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
-const rayNames = ["E", "C", "D"];
-export const INPUTS = [
-  "Fome",
-  "Sede",
-  "Sono",
-  "Comida próxima",
-  "Água na margem",
-  "Odor E",
-  "Odor D",
-  "Rastro E",
-  "Rastro F",
-  "Rastro D",
-  "Som E",
-  "Som D",
-  ...rayNames.flatMap((n) =>
-    ["Grama", "Terra", "Água", "Comida", "Criatura"].map((k) => k + " " + n),
-  ),
-  "Oscilação",
-];
-// Cada linha especifica um neurônio denso, com pesos não listados iguais a zero.
-const hidden = [
-  ["Apetite", 0, { Fome: 1.1, "Comida próxima": 1.02 }],
-  ["Hidratação", 0, { Sede: 1.1, "Água na margem": 1.02 }],
-  ["Fadiga", -0.25, { Sono: 1.5 }],
-  [
-    "Comida à esquerda",
-    0,
-    { "Odor E": 9, "Odor D": -9, "Comida E": 1.2, "Comida D": -1.2 },
-  ],
-  [
-    "Pista à esquerda",
-    0,
-    { "Rastro E": 5, "Rastro D": -5, "Som E": 0.45, "Som D": -0.45 },
-  ],
-  ["Água à esquerda", 0, { "Água E": 1.1, "Água D": -1.1 }],
-  [
-    "Exploração",
-    0,
-    {
-      Oscilação: 1,
-      "Criatura D": 0.5,
-      "Criatura E": -0.5,
-      "Terra E": 0.04,
-      "Terra D": -0.04,
-    },
-  ],
-  [
-    "Caminho à frente",
-    0,
-    { "Rastro F": 1.4, "Comida C": 0.35, "Grama C": 0.25, "Água C": -0.9 },
-  ],
-];
-const outputs = [
-  [
-    "Giro",
-    0,
-    {
-      "Comida à esquerda": -1.45,
-      "Pista à esquerda": -1.35,
-      "Água à esquerda": -0.32,
-      Exploração: 0.22,
-    },
-  ],
-  ["Velocidade", 0.95, { Fadiga: -0.25, "Caminho à frente": 0.3 }],
-  ["Comer", -1.9, { Apetite: 2.6 }],
-  ["Beber", -1.9, { Hidratação: 2.65 }],
-  ["Descansar", -0.95, { Fadiga: 2.1 }],
-  ["Continuar", 0.45, {}],
-];
-function layer(defs, inputs, activate) {
-  return defs.map(([name, bias, weights]) => {
-    const terms = Object.entries(weights).map(([source, weight]) => ({
-      source,
-      weight,
-      value: weight * inputs[source],
-    }));
-    const sum = terms.reduce((a, b) => a + b.value, bias);
-    return { name, bias, terms, sum, value: activate(sum) };
-  });
-}
-export function decide(input) {
-  const middle = layer(hidden, input, Math.tanh);
-  const out = layer(
-    outputs,
-    Object.fromEntries(middle.map((n) => [n.name, n.value])),
-    (x) => x,
-  );
-  const winner = out.slice(2).reduce((a, b) => (a.value >= b.value ? a : b));
-  return {
-    middle,
-    out,
-    winner: winner.name,
-    turn: Math.tanh(out[0].value),
-    speed: clamp(out[1].value),
-  };
-}
 export function tile(w, x, y) {
   return w.map[Math.floor(y)]?.[Math.floor(x)];
 }
@@ -198,14 +88,16 @@ export function nearWater(w, c) {
   return false;
 }
 const inside = (w, x, y) => x >= 0 && y >= 0 && x < w.width && y < w.height;
+const foodReach = (f, c) => f.ready && dist(f, c) < 0.65;
+const available = (f, c) => f.reservedBy === null || f.reservedBy === c.id;
 function foodAt(w, c) {
-  return w.food.find((f) => f.ready && dist(f, c) < 0.65);
+  return w.food.some((f) => foodReach(f, c) && available(f, c));
 }
-function odors(w, p, id) {
+function odors(w, p, id, foodNearby) {
   let food = 0,
     trail = 0;
-  for (const f of w.food)
-    if (f.ready) food += Math.max(0, 1 - dist(p, f) / SMELL) ** 2;
+  for (const f of foodNearby)
+    if (f.ready) food += f.portion * Math.max(0, 1 - dist(p, f) / SMELL) ** 2;
   for (let y = Math.floor(p.y - 2); y <= Math.floor(p.y + 2); y++)
     for (let x = Math.floor(p.x - 2); x <= Math.floor(p.x + 2); x++) {
       if (!inside(w, x, y)) continue;
@@ -215,13 +107,13 @@ function odors(w, p, id) {
         0,
         1 - Math.hypot(p.x - x - 0.5, p.y - y - 0.5) / 2,
       );
-      for (const [owner, t] of deposits)
+      for (const [owner, { tick }] of deposits)
         if (owner !== id)
-          trail += weight * Math.max(0, 1 - ((w.tick - t) * DT) / 18);
+          trail += weight * Math.max(0, 1 - ((w.tick - tick) * DT) / 18);
     }
   return { food: clamp(food), trail: clamp(trail / 2) };
 }
-function ray(w, c, offset) {
+function ray(w, c, offset, foodNearby, creaturesNearby) {
   const angle = c.angle + offset;
   const found = { Grama: 0, Terra: 0, Água: 0, Comida: 0, Criatura: 0 };
   let end = c;
@@ -233,19 +125,56 @@ function ray(w, c, offset) {
     const v = 1 - r / (VISION + 0.1),
       name = TERRAIN[t].name;
     found[name] = Math.max(found[name], v);
-    if (w.food.some((f) => f.ready && dist(f, p) < 0.38))
+    if (foodNearby.some((f) => f.ready && (f.x - p.x) ** 2 + (f.y - p.y) ** 2 < 0.38 ** 2))
       found.Comida = Math.max(found.Comida, v);
-    if (w.creatures.some((a) => a.id !== c.id && dist(a, p) < RADIUS))
+    if (creaturesNearby.some((a) => (a.x - p.x) ** 2 + (a.y - p.y) ** 2 < RADIUS ** 2))
       found.Criatura = Math.max(found.Criatura, v);
     if (TERRAIN[t].blocksVision) break;
   }
   return { end, found };
 }
-export function sense(w, c) {
+const CELL_SIZE = 4;
+function spatialIndex(items) {
+  const cells = new Map();
+  for (const item of items) {
+    const key = Math.floor(item.x / CELL_SIZE) + "," + Math.floor(item.y / CELL_SIZE);
+    const bucket = cells.get(key);
+    if (bucket) bucket.push(item);
+    else cells.set(key, [item]);
+  }
+  return cells;
+}
+function around(cells, p, radius) {
+  const results = [];
+  for (let y = Math.floor((p.y - radius) / CELL_SIZE); y <= Math.floor((p.y + radius) / CELL_SIZE); y++)
+    for (let x = Math.floor((p.x - radius) / CELL_SIZE); x <= Math.floor((p.x + radius) / CELL_SIZE); x++) {
+      const bucket = cells.get(x + "," + y);
+      if (bucket) results.push(...bucket);
+    }
+  return results;
+}
+export const WASTE_LIFETIME = 30;
+export const WASTE_RANGE = 3.5;
+export const WASTE_DAMAGE_RANGE = 0.85;
+export const WASTE_DAMAGE = 0.055;
+export const BOWEL_MIN = 0.24;
+
+export function wasteFreshness(w, deposit) {
+  return clamp(1 - (w.tick - deposit.tick) * DT / WASTE_LIFETIME);
+}
+function wasteAt(w, point, deposits, range, ownId = null) {
+  let total = 0;
+  for (const deposit of deposits) {
+    if (deposit.tick >= w.tick || deposit.owner === ownId) continue;
+    total += wasteFreshness(w, deposit) * Math.max(0, 1 - dist(point, deposit) / range);
+  }
+  return clamp(total);
+}
+export function sense(w, c, foodNearby = w.food, creaturesNearby = w.creatures, wasteNearby = w.waste) {
   const probes = [-0.85, 0, 0.85].map((a) => point(c, c.angle + a, 1));
-  const samples = probes.map((p) => odors(w, p, c.id));
+  const samples = probes.map((p) => odors(w, p, c.id, foodNearby));
   const ears = [0, 0];
-  for (const other of w.creatures) {
+  for (const other of creaturesNearby) {
     if (other.id === c.id) continue;
     const d = dist(c, other);
     if (d >= HEARING) continue;
@@ -254,7 +183,18 @@ export function sense(w, c) {
     ears[0] += (amplitude * (1 - side)) / 2;
     ears[1] += (amplitude * (1 + side)) / 2;
   }
-  const rays = [-0.57, 0, 0.57].map((a) => ray(w, c, a));
+  const foodsVisible = foodNearby.filter((f) => f.ready && dist(f, c) < VISION + 0.38);
+  const creaturesVisible = creaturesNearby.filter((other) => other.id !== c.id && dist(other, c) < VISION + RADIUS);
+  const rays = [-0.57, 0, 0.57].map((a) => ray(w, c, a, foodsVisible, creaturesVisible));
+  let closest = Infinity;
+  const ready = reproductiveReady(w, c);
+  if (ready) {
+    for (const other of creaturesNearby) {
+      const distance = dist(c, other);
+      if (other.id !== c.id && distance < Math.min(closest, PARTNER_RANGE) &&
+          reproductiveReady(w, other) && clearPath(w, c, other)) closest = distance;
+    }
+  }
   const values = [
     c.hunger,
     c.thirst,
@@ -267,6 +207,13 @@ export function sense(w, c) {
     ...ears.map((v) => clamp(v)),
     ...rays.flatMap((r) => Object.values(r.found)),
     Math.sin(w.tick * DT * 0.7 + c.id * 2),
+    c.health,
+    Number(ready),
+    Math.max(0, 1 - closest / PARTNER_RANGE),
+    c.bowel,
+    ...probes.map((p) => wasteAt(w, p, wasteNearby, WASTE_RANGE)),
+    c.reproductiveDrive,
+    recoverySeconds(w, c) / (COOLDOWN * DT),
   ];
   return {
     input: Object.fromEntries(INPUTS.map((n, i) => [n, values[i]])),
@@ -275,23 +222,114 @@ export function sense(w, c) {
     origin: { x: c.x, y: c.y, angle: c.angle },
   };
 }
+
+const ticks = (seconds) => Math.round(seconds / DT);
+const FOOD_DURATION = ticks(2);
+const DRINK_DURATION = ticks(1.5);
+const SLEEP_MIN = ticks(3);
+const SLEEP_MAX = ticks(12);
+const SLEEP_TARGET = 0.18;
+const SLEEP_GROWTH = 0.0038;
+const SLEEP_RECOVERY = 0.15;
+const MATE_DURATION = ticks(3);
+const BOWEL_DURATION = ticks(1);
+const BOWEL_RELIEF = 0.72;
+const DIGESTION = 0.52;
+const DRIVE_GROWTH = 1 / 24;
+export const MATE_COST = Object.freeze({ hunger: 0.16, thirst: 0.17, sleep: 0.12, recovery: 30 });
+const COOLDOWN = ticks(MATE_COST.recovery);
+const PARTNER_RANGE = 3.25;
+const MATE_REACH = 1.35;
+const CRITICAL = 0.72;
+const NEEDS = [
+  { key: "hunger", growth: 0.0032, damage: 0.022, cause: "Fome" },
+  { key: "thirst", growth: 0.005, damage: 0.049, cause: "Sede" },
+  { key: "sleep", growth: SLEEP_GROWTH, damage: 0.018, cause: "Privação de sono" },
+  { key: "bowel", growth: 0.0022, damage: 0.035, cause: "Pressão intestinal" },
+];
+
 function deposit(w, c) {
   const key = index(w, c.x, c.y);
   if (!w.trails.has(key)) w.trails.set(key, new Map());
-  w.trails.get(key).set(c.id, w.tick);
+  w.trails.get(key).set(c.id, { tick: w.tick, color: c.color });
 }
-function creature(id, x, y, angle, rng) {
+
+export function stage(c) {
+  return c.death ? "Morto" : c.age >= c.lifespan * 0.15 ? "Adulto" : "Jovem";
+}
+
+export function recoverySeconds(w, c) {
+  const tick = c.death?.tick ?? w.tick;
+  return Number.isFinite(c.fertileAt) ? clamp((c.fertileAt - tick) * DT, 0, MATE_COST.recovery) : 0;
+}
+
+export function reproductiveReady(w, c) {
+  return stage(c) === "Adulto" && c.health >= 0.78 && w.tick >= c.fertileAt &&
+    !c.activity && c.hunger < CRITICAL && c.thirst < CRITICAL && c.sleep < CRITICAL;
+}
+
+function intersectsTile(a, dx, dy, x, y) {
+  let first = 0;
+  let last = 1;
+  for (const [origin, change, lower] of [[a.x, dx, x], [a.y, dy, y]]) {
+    if (change === 0) {
+      if (origin < lower || origin > lower + 1) return false;
+      continue;
+    }
+    const enter = (lower - origin) / change;
+    const exit = (lower + 1 - origin) / change;
+    first = Math.max(first, Math.min(enter, exit));
+    last = Math.min(last, Math.max(enter, exit));
+    if (first > last) return false;
+  }
+  return true;
+}
+function clearPath(w, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (!lengthSquared) return fits(w, a.x, a.y);
+  for (let y = Math.floor(Math.min(a.y, b.y) - RADIUS); y <= Math.floor(Math.max(a.y, b.y) + RADIUS); y++) {
+    for (let x = Math.floor(Math.min(a.x, b.x) - RADIUS); x <= Math.floor(Math.max(a.x, b.x) + RADIUS); x++) {
+      if (TERRAIN[tile(w, x, y)]?.walk) continue;
+      if (intersectsTile(a, dx, dy, x, y) ||
+          distanceToTile(a.x, a.y, x, y) < RADIUS ||
+          distanceToTile(b.x, b.y, x, y) < RADIUS) return false;
+      // For disjoint shapes, the closest points touch a segment endpoint or a tile corner.
+      for (const cx of [x, x + 1]) {
+        for (const cy of [y, y + 1]) {
+          const t = clamp(((cx - a.x) * dx + (cy - a.y) * dy) / lengthSquared);
+          if ((cx - a.x - t * dx) ** 2 + (cy - a.y - t * dy) ** 2 < RADIUS ** 2) return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function creature(w, x, y, angle, genome, parents = []) {
+  const id = w.nextId++;
+  const appearance = phenotype(genome);
   return {
-    id,
-    x,
-    y,
-    angle,
+    id, x, y, angle,
+    name: NAMES[id % NAMES.length] + (id < NAMES.length ? "" : " " + (id + 1)),
+    ...appearance,
     speed: 0,
-    hunger: 0.25 + rng() * 0.42,
-    thirst: 0.22 + rng() * 0.44,
-    sleep: 0.12 + rng() * 0.4,
-    name: NAMES[id],
-    color: COLORS[id],
+    genome,
+    health: 1,
+    hunger: 0.16,
+    thirst: 0.16,
+    sleep: 0.16,
+    bowel: 0.16,
+    reproductiveDrive: parents.length ? 0 : clamp(appearance.lifespan * 0.05 * DRIVE_GROWTH),
+    damageCause: null,
+    birthTick: parents.length ? w.tick : w.tick - ticks(appearance.lifespan * 0.2),
+    age: parents.length ? 0 : ticks(appearance.lifespan * 0.2) * DT,
+    parents: parents.map((p) => p.id),
+    generation: parents.length ? 1 + Math.max(...parents.map((p) => p.generation)) : 0,
+    fertileAt: 0,
+    activity: null,
+    death: null,
     last: null,
   };
 }
@@ -300,45 +338,54 @@ function addFood(w, x, y) {
     TERRAIN[tile(w, x, y)]?.grows &&
     !w.food.some((f) => Math.floor(f.x) === x && Math.floor(f.y) === y)
   )
-    w.food.push({ x: x + 0.5, y: y + 0.5, ready: true, regrow: 0 });
+    w.food.push({ id: w.food.length, x: x + 0.5, y: y + 0.5, ready: true, portion: 1, reservedBy: null, regrow: 0 });
 }
-export function createWorld(data, scenario = "vale") {
-  const map = data.tiles,
-    rng = generator(42);
+function waiting(w, c) {
+  const sensors = sense(w, c);
+  const brain = decide(sensors.input, c.genome);
+  return {
+    sensors, brain, proposal: brain.winner, action: "Aguardando",
+    result: "Pronto para o primeiro passo", success: null, tick: w.tick, activity: null,
+  };
+}
+export function createWorld(data, scenario = "vale", { seed = 42, mutationRate = MUTATION_RATE } = {}) {
+  const map = data.tiles;
+  const setup = { state: seed >>> 0 };
+  const genetics = { state: (seed ^ 0x8d4f68b1) >>> 0 };
   const w = {
     map,
     width: map[0].length,
     height: map.length,
     tick: 0,
     scenario,
+    nextId: 0,
+    genetics: { state: (seed ^ 0xa46f6319) >>> 0 },
+    mutationRate,
     creatures: [],
     food: [],
+    events: [],
     trails: new Map(),
+    waste: [],
   };
   if (scenario === "vale") {
     const starts = [
-      [20, 12],
-      [31, 13],
-      [11, 9],
-      [23, 19],
-      [6, 13],
-      [16, 20],
-      [25, 5],
-      [38, 22],
-      [10, 25],
-      [5, 5],
-      [32, 20],
-      [17, 8],
+      [20, 12], [31, 13], [11, 9], [23, 19], [6, 13], [16, 20],
+      [25, 5], [38, 22], [10, 25], [5, 5], [32, 20], [17, 8],
     ];
-    starts.forEach(([x, y], i) =>
-      w.creatures.push(creature(i, x + 0.5, y + 0.5, rng() * TAU, rng)),
-    );
+    for (const [x, y] of starts) {
+      const c = creature(w, x + 0.5, y + 0.5, random(setup) * TAU, founderGenome(genetics));
+      c.hunger = 0.25 + random(setup) * 0.42;
+      c.thirst = 0.22 + random(setup) * 0.44;
+      c.sleep = 0.12 + random(setup) * 0.4;
+      w.creatures.push(c);
+    }
     for (let i = 0; i < 58; i++)
-      addFood(w, Math.floor(rng() * w.width), Math.floor(rng() * w.height));
+      addFood(w, Math.floor(random(setup) * w.width), Math.floor(random(setup) * w.height));
   } else {
-    const c = creature(0, 10.5, 6.5, 0, rng);
+    const social = scenario === "social" || scenario === "social-recovery";
+    const genome = scenario === "reproduction" ? founderGenome(genetics) : social ? SOCIAL_GENOME : REFERENCE_GENOME;
+    const c = creature(w, 10.5, 6.5, 0, genome);
     w.creatures.push(c);
-    Object.assign(c, { hunger: 0.16, thirst: 0.16, sleep: 0.16 });
     if (scenario === "food") {
       Object.assign(c, { y: 9.5, angle: -0.55, hunger: 0.87 });
       addFood(w, 16, 9);
@@ -347,97 +394,331 @@ export function createWorld(data, scenario = "vale") {
       Object.assign(c, { x: 23.5, y: 7.5, thirst: 0.88 });
     if (scenario === "rest") c.sleep = 0.96;
     if (scenario === "trail") {
-      const other = creature(1, 12.5, 8.5, 0, rng);
+      const other = creature(w, 12.5, 8.5, 0, founderGenome(genetics, false));
       other.sleep = 1;
       w.creatures.push(other);
       for (let x = 12; x <= 24; x++) {
         other.x = x + 0.5;
         deposit(w, other);
-        w.trails.get(index(w, other.x, other.y)).set(1, (x - 24) * 12);
+        w.trails.get(index(w, other.x, other.y)).get(other.id).tick = (x - 24) * 12;
       }
       Object.assign(c, { x: 12.5, y: 9.5, angle: 0 });
     }
+    if (social) {
+      const recovering = scenario === "social-recovery";
+      Object.assign(c, { x: 12.5, y: 9.8, reproductiveDrive: recovering ? 0 : 0.96 });
+      if (recovering) c.fertileAt = COOLDOWN;
+      for (let x = 12; x <= 24; x++) {
+        const marker = { x: x + 0.5, y: 8.5, id: -1, color: "#a56b91" };
+        deposit(w, marker);
+      }
+    }
+    if (scenario === "reproduction") {
+      const partner = creature(w, 11.65, 6.5, Math.PI, founderGenome(genetics));
+      w.creatures.push(partner);
+    }
   }
-  for (const c of w.creatures) {
-    const sensors = sense(w, c);
-    c.last = {
-      sensors,
-      brain: decide(sensors.input),
-      action: "Aguardando",
-      result: "Pronto para o primeiro passo",
-      success: null,
-      tick: 0,
-    };
-  }
+  for (const c of w.creatures) c.last = waiting(w, c);
   return w;
 }
-function act(w, c, brain) {
-  let result = "",
-    success = true;
-  const action = brain.winner;
-  const old = { x: c.x, y: c.y };
-  if (action === "Comer") {
-    const f = foodAt(w, c);
-    if (f && c.hunger > 0.12) {
-      f.ready = false;
-      f.regrow = w.tick + Math.round(24 / DT);
-      c.hunger = clamp(c.hunger - 0.55);
-      result = "Alimento consumido";
-    } else {
-      success = false;
-      result = f ? "Fome já saciada" : "Sem alimento ao alcance";
-    }
-  }
-  if (action === "Beber") {
-    if (nearWater(w, c) && c.thirst > 0.12) {
-      c.thirst = clamp(c.thirst - 0.55);
-      result = "Bebeu na margem";
-    } else {
-      success = false;
-      result = nearWater(w, c) ? "Sede já saciada" : "Longe da margem";
-    }
-  }
-  if (action === "Descansar") {
-    c.sleep = clamp(c.sleep - 0.09 * DT);
-    result = "Recuperando energia";
-  }
-  if (action === "Continuar") {
-    c.angle += brain.turn * 2.75 * DT;
-    const dest = point(c, c.angle, brain.speed * 1.8 * DT);
-    if (fits(w, dest.x, dest.y)) {
-      c.x = dest.x;
-      c.y = dest.y;
-      result = "Em movimento";
-    } else {
-      c.angle += 1.25;
-      success = false;
-      result = "Passagem bloqueada";
-    }
-  }
-  c.speed = dist(old, c) / DT;
-  if (index(w, old.x, old.y) !== index(w, c.x, c.y)) deposit(w, c);
-  if (c.speed > 0 && w.tick === 1) deposit(w, c);
-  return { action, result, success };
+
+function updateNeeds(w, c) {
+  c.age = (w.tick - c.birthTick) * DT;
+  for (const { key, growth } of NEEDS) c[key] = clamp(c[key] + growth * DT);
+  if (stage(c) === "Adulto" && !recoverySeconds(w, c))
+    c.reproductiveDrive = clamp(c.reproductiveDrive + DRIVE_GROWTH * DT);
 }
-export function step(w) {
-  w.tick++;
-  for (const f of w.food) if (!f.ready && w.tick >= f.regrow) f.ready = true;
+function updateHealth(w, c, wasteNearby) {
+  if (c.age >= c.lifespan) {
+    c.damageCause = "Velhice";
+    return c.damageCause;
+  }
+  const exposure = wasteAt(w, c, wasteNearby, WASTE_DAMAGE_RANGE, c.id);
+  let largest = exposure * WASTE_DAMAGE;
+  let damage = largest;
+  let cause = largest ? "Exposição a resíduos" : null;
+  for (const { key, damage: rate, cause: name } of NEEDS) {
+    const loss = rate * (Math.max(0, c[key] - CRITICAL) / (1 - CRITICAL)) ** 2;
+    damage += loss;
+    if (loss > largest) {
+      largest = loss;
+      cause = name;
+    }
+  }
+  const healing = !damage && NEEDS.every(({ key }) => c[key] <= 0.4) ? 0.012 : 0;
+  c.damageCause = cause;
+  c.health = clamp(c.health + (healing - damage) * DT);
+  return c.health <= 0 ? cause ?? "Saúde esgotada" : undefined;
+}
+
+function outcome(action, result, success = true, activity = null) {
+  return { action, result, success, activity };
+}
+
+function releaseFood(c) {
+  const f = c.activity?.food;
+  if (f?.reservedBy === c.id) f.reservedBy = null;
+}
+
+function die(w, { c, sensors, brain }, cause, report) {
+  const interrupted = c.activity ? reportActivity(c, "interrupted", cause, false) : report;
+  c.last = {
+    sensors, brain, proposal: brain.winner,
+    ...outcome("Morto", cause, false, interrupted?.activity), tick: w.tick,
+  };
+  releaseFood(c);
+  c.activity = null;
+  c.speed = 0;
+  c.death = { type: "death", tick: w.tick, id: c.id, cause, age: c.age, generation: c.generation };
+  w.events.push(c.death);
+}
+
+function advanceEnvironment(w) {
+  w.waste = w.waste.filter((deposit) => wasteFreshness(w, deposit) > 0);
+  for (const f of w.food) {
+    if (!f.ready && w.tick >= f.regrow) {
+      f.ready = true;
+      f.portion = 1;
+    }
+  }
   for (const [key, owners] of w.trails) {
-    for (const [id, t] of owners)
-      if ((w.tick - t) * DT >= 18) owners.delete(id);
+    for (const [id, { tick }] of owners)
+      if (w.tick - tick >= ticks(18)) owners.delete(id);
     if (!owners.size) w.trails.delete(key);
   }
-  for (const c of w.creatures) {
-    c.hunger = clamp(c.hunger + 0.0032 * DT);
-    c.thirst = clamp(c.thirst + 0.005 * DT);
-    c.sleep = clamp(c.sleep + 0.0038 * DT);
+}
+function choices(w, c, brain) {
+  const permitted = {
+    Comer: c.hunger > 0.12 && foodAt(w, c),
+    Beber: c.thirst > 0.12 && nearWater(w, c),
+    Descansar: c.sleep > 0.12,
+    Acasalar: reproductiveReady(w, c),
+    "Fazer cocô": c.bowel >= BOWEL_MIN,
+    Continuar: true,
+  };
+  return brain.actions.filter((n) => permitted[n.name])
+    .sort((a, b) => b.value - a.value).map((n) => n.name);
+}
+function move(w, c, brain) {
+  const old = { x: c.x, y: c.y };
+  c.angle += brain.turn * 2.75 * DT;
+  const dest = point(c, c.angle, brain.speed * 1.8 * DT);
+  if (!fits(w, dest.x, dest.y)) {
+    c.angle += 1.25;
+    return outcome("Continuar", "Passagem bloqueada", false);
   }
-  const frames = w.creatures.map((c) => {
-    const sensors = sense(w, c);
-    return { sensors, brain: decide(sensors.input) };
+  c.x = dest.x;
+  c.y = dest.y;
+  c.speed = dist(old, c) / DT;
+  if (index(w, old.x, old.y) !== index(w, c.x, c.y) || (c.speed > 0 && w.tick === 1))
+    deposit(w, c);
+  return outcome("Continuar", c.speed > 0 ? "Em movimento" : "Parado");
+}
+
+const activityText = {
+  Comer: "Comendo", Beber: "Bebendo", Descansar: "Dormindo", Acasalar: "Acasalando", "Fazer cocô": "Fazendo cocô",
+};
+function reportActivity(c, status, result = activityText[c.activity.kind], success = true) {
+  const { kind, elapsed, duration, partner } = c.activity;
+  return outcome(kind, result, success, {
+    status, elapsed, duration, partner,
+    progress: status === "completed" ? 1 : Math.min(1, elapsed / duration),
   });
-  w.creatures.forEach((c, i) => {
-    const f = frames[i];
-    c.last = { ...f, ...act(w, c, f.brain), tick: w.tick };
+}
+function startActivity(c, kind, duration, resource = {}) {
+  c.activity = { kind, duration, elapsed: 0, ...resource };
+  return reportActivity(c, "started");
+}
+function finishActivity(c, result, success = true) {
+  const report = reportActivity(c, success ? "completed" : "interrupted", result, success);
+  c.activity = null;
+  return report;
+}
+function advanceSolo(w, c) {
+  const a = c.activity;
+  a.elapsed++;
+  if (a.kind === "Comer") {
+    const f = a.food;
+    if (f.reservedBy !== c.id || !foodReach(f, c)) {
+      releaseFood(c);
+      return finishActivity(c, "Alimentação interrompida", false);
+    }
+    const portion = a.elapsed === a.duration ? f.portion : Math.min(f.portion, a.serving / a.duration);
+    c.hunger = clamp(c.hunger - portion * 0.55);
+    c.bowel = clamp(c.bowel + portion * DIGESTION);
+    f.portion -= portion;
+    if (a.elapsed >= a.duration) {
+      releaseFood(c);
+      f.ready = false;
+      f.regrow = w.tick + ticks(24);
+      return finishActivity(c, "Alimento consumido");
+    }
+  } else if (a.kind === "Beber") {
+    if (!nearWater(w, c)) return finishActivity(c, "Bebida interrompida", false);
+    c.thirst = clamp(c.thirst - 0.55 / a.duration);
+    if (a.elapsed >= a.duration) return finishActivity(c, "Bebeu na margem");
+  } else if (a.kind === "Fazer cocô") {
+    if (c.bowel < BOWEL_MIN) return finishActivity(c, "Evacuação interrompida", false);
+    if (a.elapsed >= a.duration) {
+      const deposit = { x: c.x, y: c.y, owner: c.id, tick: w.tick };
+      w.waste.push(deposit);
+      w.events.push({ type: "waste", ...deposit });
+      c.bowel = clamp(c.bowel - BOWEL_RELIEF);
+      return finishActivity(c, "Evacuação concluída");
+    }
+  } else {
+    c.sleep = clamp(c.sleep - SLEEP_RECOVERY * DT);
+    if (a.elapsed >= SLEEP_MAX || (a.elapsed >= SLEEP_MIN && c.sleep <= SLEEP_TARGET))
+      return finishActivity(c, "Descanso concluído");
+  }
+  return reportActivity(c, "active");
+}
+
+function birthSpot(w, a, b, newborns) {
+  const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const direction = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2;
+  for (const radius of [0, 0.75, 1.15, 1.55]) {
+    const directions = radius ? 12 : 1;
+    for (let i = 0; i < directions; i++) {
+      const p = point(center, direction + i * TAU / directions, radius);
+      if (fits(w, p.x, p.y) && clearPath(w, a, p) &&
+          w.creatures.every((other) => dist(p, other) >= 2 * RADIUS) &&
+          newborns.every((other) => dist(p, other) >= 2 * RADIUS)) return p;
+    }
+  }
+}
+function advancePair(w, a, b, reports, newborns) {
+  if (!b || b.activity?.kind !== "Acasalar" || b.activity.partner !== a.id) {
+    reports.set(a.id, finishActivity(a, "Acasalamento interrompido", false));
+    return;
+  }
+  const finish = (message, success) => {
+    for (const parent of [a, b]) reports.set(parent.id, finishActivity(parent, message, success));
+  };
+  if (dist(a, b) > MATE_REACH || !clearPath(w, a, b) ||
+      a.health < 0.7 || b.health < 0.7) {
+    finish("Acasalamento interrompido", false);
+    return;
+  }
+  a.activity.elapsed++;
+  b.activity.elapsed++;
+  if (a.activity.elapsed < MATE_DURATION) {
+    for (const parent of [a, b]) reports.set(parent.id, reportActivity(parent, "active"));
+    return;
+  }
+  const spot = birthSpot(w, a, b, newborns);
+  if (!spot) {
+    finish("Sem lugar para o filhote", false);
+    return;
+  }
+  const parents = [a, b].sort((p, q) => p.id - q.id);
+  const genome = inheritGenome(parents[0].genome, parents[1].genome, w.genetics, w.mutationRate);
+  const child = creature(w, spot.x, spot.y, random(w.genetics) * TAU, genome, parents);
+  newborns.push(child);
+  for (const parent of parents) {
+    for (const key of ["hunger", "thirst", "sleep"]) parent[key] = clamp(parent[key] + MATE_COST[key]);
+    parent.reproductiveDrive = 0;
+    parent.fertileAt = w.tick + COOLDOWN;
+  }
+  w.events.push({ type: "birth", tick: w.tick, id: child.id, parents: child.parents, generation: child.generation });
+  finish("Filhote nasceu", true);
+}
+
+function sleepDuration(c) {
+  const firstStep = Math.min(1, c.sleep + SLEEP_GROWTH * DT) - SLEEP_RECOVERY * DT;
+  const remaining = Math.ceil((firstStep - SLEEP_TARGET) / ((SLEEP_RECOVERY - SLEEP_GROWTH) * DT));
+  return clamp(1 + remaining, SLEEP_MIN, SLEEP_MAX);
+}
+
+const rankPairs = (a, b) => a.distance - b.distance || a.first - b.first || a.second - b.second;
+function pairCandidates(w, frames) {
+  const candidates = frames.filter((f) => reproductiveReady(w, f.c) && f.choices[0] === "Acasalar");
+  const pairs = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const a = candidates[i].c;
+    for (let j = i + 1; j < candidates.length; j++) {
+      const b = candidates[j].c;
+      const distance = dist(a, b);
+      if (distance <= MATE_REACH && clearPath(w, a, b))
+        pairs.push({ a, b, distance, first: Math.min(a.id, b.id), second: Math.max(a.id, b.id) });
+    }
+  }
+  return pairs.sort(rankPairs);
+}
+function beginEating(frames, reports) {
+  const claims = [];
+  for (const f of frames) {
+    if (reports.has(f.c.id) || f.choices.find((name) => name !== "Acasalar") !== "Comer") continue;
+    for (const fruit of f.foodNearby) {
+      if (foodReach(fruit, f.c) && available(fruit, f.c))
+        claims.push({ c: f.c, fruit, distance: dist(fruit, f.c), first: f.c.id, second: fruit.id });
+    }
+  }
+  for (const { c, fruit } of claims.sort(rankPairs)) {
+    if (reports.has(c.id) || fruit.reservedBy !== null) continue;
+    fruit.reservedBy = c.id;
+    reports.set(c.id, startActivity(c, "Comer", FOOD_DURATION, { food: fruit, serving: fruit.portion }));
+  }
+}
+
+export function step(w) {
+  w.tick++;
+  advanceEnvironment(w);
+  for (const c of w.creatures) updateNeeds(w, c);
+  const ordered = [...w.creatures].sort((a, b) => a.id - b.id);
+  const creatureCells = spatialIndex(ordered);
+  const foodCells = spatialIndex(w.food.filter((f) => f.ready));
+  const wasteCells = spatialIndex(w.waste);
+  const frames = ordered.map((c) => {
+    const foodNearby = around(foodCells, c, SMELL + 1);
+    const nearby = around(creatureCells, c, HEARING);
+    const wasteNearby = around(wasteCells, c, WASTE_RANGE + 1);
+    const sensors = sense(w, c, foodNearby, nearby, wasteNearby);
+    const brain = decide(sensors.input, c.genome);
+    return { c, sensors, brain, foodNearby, wasteNearby, choices: choices(w, c, brain) };
   });
+  const reports = new Map();
+  for (const { c } of frames) {
+    c.speed = 0;
+    if (c.activity && !["Acasalar", "Fazer cocô"].includes(c.activity.kind) && c.age < c.lifespan) {
+      reports.set(c.id, advanceSolo(w, c));
+    }
+  }
+  const survivors = frames.filter((frame) => {
+    const cause = updateHealth(w, frame.c, frame.wasteNearby);
+    if (!cause) return true;
+    die(w, frame, cause, reports.get(frame.c.id));
+    return false;
+  });
+  w.creatures = survivors.map((frame) => frame.c);
+  // Intestinal relief and deposition require surviving the full activity.
+  for (const { c } of survivors) {
+    if (c.activity?.kind === "Fazer cocô") reports.set(c.id, advanceSolo(w, c));
+  }
+  const byId = new Map(w.creatures.map((c) => [c.id, c]));
+  const pairs = pairCandidates(w, survivors.filter(({ c }) => !reports.has(c.id)));
+  const newborns = [];
+  for (const { c } of survivors) {
+    if (c.activity?.kind === "Acasalar" && !reports.has(c.id))
+      advancePair(w, c, byId.get(c.activity.partner), reports, newborns);
+  }
+  for (const { a, b } of pairs) {
+    if (reports.has(a.id) || reports.has(b.id)) continue;
+    reports.set(a.id, startActivity(a, "Acasalar", MATE_DURATION, { partner: b.id }));
+    reports.set(b.id, startActivity(b, "Acasalar", MATE_DURATION, { partner: a.id }));
+  }
+  beginEating(survivors, reports);
+  for (const { c, sensors, brain, choices: allowed } of survivors) {
+    let report = reports.get(c.id);
+    if (!report) {
+      const action = allowed.find((name) => name !== "Acasalar" && name !== "Comer");
+      if (action === "Beber") report = startActivity(c, action, DRINK_DURATION);
+      else if (action === "Descansar") report = startActivity(c, action, sleepDuration(c));
+      else if (action === "Fazer cocô") report = startActivity(c, action, BOWEL_DURATION);
+      else report = move(w, c, brain);
+    }
+    c.last = { sensors, brain, proposal: brain.winner, ...report, tick: w.tick };
+  }
+  w.creatures.push(...newborns);
+  for (const child of newborns) child.last = waiting(w, child);
 }

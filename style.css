@@ -178,7 +178,6 @@ select {
   letter-spacing: -0.04em;
   margin: 0;
 }
-.panelhead button,
 .maptools button {
   width: 36px;
   height: 36px;
@@ -311,7 +310,7 @@ select {
 .legend .food {
   width: 8px;
   height: 8px;
-  background: #99647e;
+  background: #a6294c;
   border-radius: 50%;
 }
 .profile {
@@ -352,7 +351,7 @@ select {
   display: flex;
   border-bottom: 1px solid var(--line);
   padding: 0 16px;
-  gap: 12px;
+  gap: clamp(4px, 2vw, 12px);
 }
 .tabs button {
   border: 0;
@@ -496,11 +495,6 @@ input:checked:after {
   color: var(--muted);
   margin: 12px 0 6px;
 }
-.brain-select {
-  max-width: 100%;
-  font-size: 12px;
-  padding: 5px;
-}
 .sensor-grid {
   border-collapse: collapse;
   width: 100%;
@@ -609,31 +603,292 @@ input:checked:after {
   }
 }
 
+#inspector .panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+#inspector .panel-actions form {
+  margin: 0 0 0 3px;
+}
+#inspector .panel-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 64px;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#inspector .panel-actions button svg {
+  width: 15px;
+  height: 15px;
+}
+#inspector .panel-actions #close-inspector {
+  min-width: 36px;
+  width: 36px;
+  padding: 0;
+}
+@media (max-width: 374px) {
+  #inspector .panelhead {
+    padding-inline: 10px;
+  }
+  #inspector .panel-actions button {
+    min-width: 36px;
+    width: 36px;
+    padding: 0;
+  }
+  #inspector .panel-actions .control-label {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+}
+.decision-progress {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+}
+.decision-progress progress {
+  width: 100%;
+  height: 9px;
+  accent-color: #568469;
+}
+#details > .data-list + h3 {
+  margin-top: 18px;
+}
+.network-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+.network-controls button,
+.network-controls select,
+.network-disclosure select {
+  min-height: 30px;
+  padding: 4px 6px;
+}
+.network-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+.network-controls select {
+  max-width: min(160px, 56vw);
+}
 .network-figure {
-  margin: 8px 0;
-  background: #f0f2e6;
+  margin: 8px 0 12px;
+  background: #eef1e4;
+  border: 1px solid var(--line);
   border-radius: 5px;
   padding: 6px;
+  min-width: 0;
+}
+.graph-viewport {
+  overflow: auto;
+  max-height: 62dvh;
+  overscroll-behavior: contain;
 }
 .network-figure svg {
   display: block;
   width: 100%;
   height: auto;
+  max-height: min(44dvh, max(64px, calc(100dvh - 300px)));
+}
+.all-labels .network-figure svg,
+.graph-viewport.is-zoomed svg {
+  max-height: none;
+}
+.network-figure .node-label {
+  display: none;
+}
+.all-labels .network-figure .node-label,
+.graph-node:hover .node-label,
+.graph-node:focus-visible .node-label,
+.graph-node[aria-pressed="true"] .node-label {
+  display: inline;
+}
+.network-figure .node-label {
+  paint-order: stroke;
+  stroke: #eef1e4;
+  stroke-width: 2px;
 }
 .network-figure text {
   fill: #354b39;
-  font: 10px var(--sans);
+  font: 13px var(--sans);
+}
+.network-figure .graph-column {
+  font-weight: 700;
+  font-size: 18px;
+}
+.graph-node {
+  cursor: pointer;
+}
+.node-core {
+  stroke: #48614d;
+  stroke-width: 1;
+  fill: var(--node-color);
+  fill-opacity: calc(0.22 + 0.78 * var(--activity));
+}
+.node-halo {
+  fill: var(--node-color);
+  opacity: calc(0.58 * var(--activity));
+}
+.graph-node[aria-pressed="true"] .node-halo,
+.graph-node:focus-visible .node-halo {
+  opacity: 1;
+  fill: #fffdf0;
+  stroke: #243e30;
+  stroke-width: 1.5;
 }
 .network-figure figcaption {
   display: flex;
-  gap: 9px;
+  gap: 4px 10px;
   flex-wrap: wrap;
   font: 9px var(--mono);
   padding: 4px;
 }
-.network-figure figcaption span:first-child {
-  color: #396c50;
+.network-figure figcaption span:first-child { color: #396c50; }
+.network-figure figcaption span:nth-child(2) { color: #98503d; }
+#graph-reading {
+  display: block;
+  min-height: 1.45em;
+  padding-inline: 4px;
+  font: 11px var(--mono);
+  color: #354b39;
 }
-.network-figure figcaption span:nth-child(2) {
-  color: #98503d;
+.network-disclosure {
+  border-block-start: 1px solid var(--line);
+  padding-block: 8px;
+  font-size: 12px;
+}
+.network-disclosure summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.network-disclosure h3,
+.network-disclosure label {
+  display: block;
+  margin: 10px 0 4px;
+}
+.graph-values th, .graph-values td {
+  font-variant-numeric: tabular-nums;
+}
+#inspector:has(.network-figure) {
+  max-height: calc(100dvh - 32px);
+}
+.network-expanded {
+  width: min(820px, calc(100% - 32px));
+}
+@media (max-width: 540px) {
+  #inspector:has(.network-figure) {
+    max-height: calc(100dvh - 16px);
+  }
+  .network-expanded {
+    width: calc(100% - 16px);
+  }
+}
+@media (max-height: 500px) {
+  #inspector:has(.network-figure) .panelhead {
+    height: 44px;
+  }
+  #inspector:has(.network-figure) .profile {
+    padding-block: 7px;
+  }
+  #inspector:has(.network-figure) .profile canvas {
+    width: 34px;
+    height: 34px;
+  }
+  #inspector:has(.network-figure) #details {
+    padding-block: 9px;
+  }
+}
+.genetics-scale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 18px;
+  font: 11px var(--mono);
+}
+.genetics-scale-colors {
+  width: min(16vw, 66px);
+  height: 10px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #a53d28, #f0efe4);
+}
+.genetics-scale-colors.positive {
+  background: linear-gradient(90deg, #f0efe4, #22694a);
+}
+.genetics-stage + .genetics-stage {
+  margin-top: 20px;
+}
+.genetics-stage h3 {
+  margin-bottom: 4px;
+}
+.genetics-stage output {
+  display: block;
+  min-height: 2.5em;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font: 11px var(--mono);
+}
+.gene-matrix-scroll {
+  overflow-x: auto;
+  margin-bottom: 7px;
+}
+.gene-matrix {
+  border-spacing: 1px;
+  font-size: 10px;
+}
+.gene-matrix th {
+  padding: 1px;
+  font-weight: 600;
+  vertical-align: bottom;
+}
+.gene-matrix th:first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  padding: 2px 5px 2px 0;
+  background: var(--paper);
+  text-align: left;
+  white-space: nowrap;
+}
+.gene-matrix:not(.bias-matrix) thead th:not(:first-child) span {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+}
+.gene-matrix td {
+  padding: 0;
+}
+.gene-matrix button {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: auto;
+  padding: 0;
+  border: 1px solid #dbddd0;
+  border-radius: 2px;
+  background: #f0efe4;
+}
+.gene-matrix .positive {
+  background: color-mix(in srgb, #22694a calc(100% * var(--gene-intensity)), #f0efe4);
+}
+.gene-matrix .negative {
+  background: color-mix(in srgb, #a53d28 calc(100% * var(--gene-intensity)), #f0efe4);
+}
+.gene-matrix button:hover,
+.gene-matrix button:focus-visible {
+  border-color: var(--ink);
+  outline-offset: -3px;
 }

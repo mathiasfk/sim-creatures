@@ -2,17 +2,37 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  BOWEL_MIN,
   createWorld,
   decide,
   dist,
   DT,
   fits,
   HEARING,
+  MATE_COST,
+  recoverySeconds,
   RADIUS,
   sense,
+  stage,
   step,
   VISION,
+  WASTE_DAMAGE,
+  WASTE_DAMAGE_RANGE,
+  WASTE_LIFETIME,
 } from "../src/engine.mjs";
+import {
+  founderGenome,
+  GENOME_VERSION,
+  HIDDEN,
+  INPUTS,
+  LOCUS_COUNT,
+  LOCI,
+  migrateGenome,
+  OUTPUTS,
+  REFERENCE_GENOME,
+  inheritGenome,
+  phenotype,
+} from "../src/network.mjs";
 const data = JSON.parse(
   readFileSync(new URL("../data/world.json", import.meta.url)),
 );
@@ -35,48 +55,75 @@ test("O corpo circular respeita a quina e as bordas externas", () => {
   assert.equal(fits(w, 1 - RADIUS * 0.9, 1 - RADIUS * 0.36), false);
   assert.equal(fits(w, -0.1, 0.5), false);
 });
-test("Bebe na margem, reduz a sede e volta a andar", () => {
-  const w = createWorld(data, "water"),
-    c = w.creatures[0],
-    before = c.thirst;
+test("Bebe na margem por 1,5 s, com recuperação em andamento e movimento travado", () => {
+  const w = createWorld(data, "water");
+  const [c] = w.creatures;
   assert.equal(c.last.sensors.input["Água na margem"], 0);
   assert.ok(c.last.sensors.input["Água C"] > 0);
-  while (w.tick < 90 && c.last.action !== "Beber") step(w);
+  run(w, 26);
+  assert.equal(c.last.action, "Continuar");
+  step(w);
   assert.equal(c.last.action, "Beber");
-  assert.ok(c.last.success && c.thirst < before);
-  run(w, 5);
+  assert.equal(c.last.activity.status, "started");
+  const atShore = { x: c.x, y: c.y };
+  const before = c.thirst;
+  run(w, 18);
+  assert.equal(c.last.activity.progress, 0.5);
+  assert.equal(c.last.activity.status, "active");
+  assert.ok(c.thirst < before);
+  assert.equal(dist(c, atShore), 0);
+  run(w, 18);
+  assert.equal(c.last.activity.status, "completed");
+  assert.equal(c.last.result, "Bebeu na margem");
+  step(w);
   assert.ok(c.speed > 0);
 });
-test("O odor orienta o giro fora da visão; a fruta consumida perde o odor até rebrotar", () => {
-  const w = createWorld(data, "food"),
-    c = w.creatures[0];
+test("O odor orienta fora da visão e a fruta só perde todo o odor ao ser consumida", () => {
+  const w = createWorld(data, "food");
+  const [c] = w.creatures;
+  const [fruit] = w.food;
   const input = c.last.sensors.input;
-  assert.ok(dist(c, w.food[0]) > VISION);
+  assert.ok(dist(c, fruit) > VISION);
   assert.equal(input["Comida E"] + input["Comida C"] + input["Comida D"], 0);
   assert.ok(input["Odor D"] > input["Odor E"]);
-  assert.ok(
-    c.last.brain.turn > decide({ ...input, "Odor D": 0, "Odor E": 0 }).turn,
-  );
-  while (w.tick < 120 && w.food[0].ready) step(w);
+  assert.ok(c.last.brain.turn > decide({ ...input, "Odor D": 0, "Odor E": 0 }).turn);
+  run(w, 73);
+  assert.equal(c.last.activity.status, "started");
+  assert.equal(fruit.reservedBy, c.id);
+  assert.equal(fruit.portion, 1);
+  run(w, 24);
+  assert.equal(c.last.activity.progress, 0.5);
+  assert.ok(Math.abs(fruit.portion - 0.5) < 1e-12);
+  assert.ok(sense(w, c).input["Odor D"] > 0);
+  run(w, 24);
   assert.equal(c.last.result, "Alimento consumido");
-  assert.equal(w.food[0].ready, false);
+  assert.equal(fruit.ready, false);
   const dormant = sense(w, c).input;
   assert.equal(dormant["Odor E"] + dormant["Odor D"], 0);
   w.creatures = [];
   run(w, Math.round(24 / DT) - 1);
-  assert.equal(w.food[0].ready, false);
+  assert.equal(fruit.ready, false);
   step(w);
-  assert.equal(w.food[0].ready, true);
+  assert.equal(fruit.ready, true);
+  assert.equal(fruit.portion, 1);
 });
-test("Descansar reduz sono e a criatura retoma a exploração", () => {
-  const w = createWorld(data, "rest"),
-    c = w.creatures[0],
-    before = c.sleep;
+test("Descansar bloqueia movimento e termina com sono baixo após o mínimo", () => {
+  const w = createWorld(data, "rest");
+  const [c] = w.creatures;
   step(w);
   assert.equal(c.last.action, "Descansar");
+  assert.equal(c.last.activity.status, "started");
+  const before = c.sleep;
+  run(w, 72);
+  assert.equal(c.last.activity.status, "active");
   assert.equal(c.speed, 0);
   assert.ok(c.sleep < before);
-  run(w, 150);
+  run(w, 56);
+  assert.ok(c.last.activity.progress > 0.98 && c.last.activity.progress < 1);
+  step(w);
+  assert.equal(c.last.activity.status, "completed");
+  assert.ok(c.sleep <= 0.18);
+  step(w);
   assert.equal(c.last.action, "Continuar");
 });
 test("Um rastro alheio guia a criatura antes de qualquer contato visual ou auditivo", () => {
@@ -108,7 +155,7 @@ test("Os sensores ignoram rastros próprios e rastros antigos expiram", () => {
     c = w.creatures[0];
   for (const owners of w.trails.values()) {
     owners.clear();
-    owners.set(c.id, 0);
+    owners.set(c.id, { tick: 0, color: c.color });
   }
   for (const key of ["Rastro E", "Rastro F", "Rastro D"])
     assert.equal(sense(w, c).input[key], 0);
@@ -127,28 +174,398 @@ test("A audição depende da velocidade da outra criatura e da distância", () =
   b.y += HEARING;
   assert.equal(sense(w, a).input["Som D"], 0);
 });
-test("Duas decisões simultâneas de comer validam disponibilidade no momento da ação", () => {
-  const w = createWorld(data, "food"),
-    c = w.creatures[0];
-  Object.assign(c, { x: w.food[0].x, y: w.food[0].y });
-  w.creatures.push({ ...c, id: 1 });
+test("Fruta disputada é reservada por distância e, em empate, pelo menor ID", () => {
+  for (const offset of [0, 0.2]) {
+    const w = createWorld(data, "food");
+    const [a] = w.creatures;
+    const [fruit] = w.food;
+    Object.assign(a, { x: fruit.x + offset, y: fruit.y });
+    const b = { ...a, id: 7, x: fruit.x };
+    w.creatures = [b, a];
+    step(w);
+    assert.deepEqual(w.creatures.map((c) => c.last.proposal), ["Comer", "Comer"]);
+    const winner = offset ? b : a;
+    const loser = offset ? a : b;
+    assert.equal(fruit.reservedBy, winner.id);
+    assert.equal(winner.last.activity.status, "started");
+    assert.equal(loser.last.action, "Continuar");
+    assert.equal(loser.activity, null);
+  }
+});
+
+test("Morte em atividade libera a fruta e preserva a porção restante e o rastro", () => {
+  const w = createWorld(data, "food");
+  run(w, 97);
+  const [c] = w.creatures;
+  const [fruit] = w.food;
+  const before = fruit.portion;
+  c.birthTick = -Math.ceil(c.lifespan / DT);
   step(w);
-  assert.deepEqual(
-    w.creatures.map((c) => c.last.action),
-    ["Comer", "Comer"],
-  );
-  assert.deepEqual(
-    w.creatures.map((c) => c.last.success),
-    [true, false],
-  );
-  assert.equal(w.creatures[1].last.result, "Sem alimento ao alcance");
+  assert.equal(c.last.tick, w.tick);
+  assert.equal(c.last.activity.status, "interrupted");
+  assert.equal(c.death.cause, "Velhice");
+  assert.equal(w.creatures.length, 0);
+  assert.equal(fruit.portion, before);
+  assert.equal(fruit.reservedBy, null);
+  assert.ok(fruit.ready);
+  const deposits = [...w.trails.values()].flatMap((owners) => [...owners.values()]);
+  assert.ok(deposits.length > 0 && deposits.every((trace) => trace.color === c.color));
+  run(w, Math.round(18 / DT));
+  assert.equal(w.trails.size, 0);
+});
+
+test("Necessidades drenam saúde no nível crítico e a recuperação ocorre após o cuidado", () => {
+  for (const [key, cause] of [["hunger", "Fome"], ["thirst", "Sede"], ["sleep", "Privação de sono"]]) {
+    const w = createWorld(data, "water");
+    const [c] = w.creatures;
+    Object.assign(c, { thirst: 0.2, [key]: 1, health: 0.0001 });
+    step(w);
+    assert.equal(c.death.cause, cause);
+    assert.equal(c.health, 0);
+  }
+  const w = createWorld(data, "water");
+  const [c] = w.creatures;
+  run(w, 27);
+  Object.assign(c, { thirst: 0.73, health: 0.000001 });
+  step(w);
+  assert.ok(c.health > 0 && c.thirst < 0.72);
+  Object.assign(c, { thirst: 0.28, hunger: 0.26, sleep: 0.25 });
+  const before = c.health;
+  step(w);
+  assert.ok(c.health > before && c.health < before + 0.001);
+});
+
+test("Rede densa tem loci para todo viés e aresta e permite recalcular um contrafactual", () => {
+  const [c] = createWorld(data, "food").creatures;
+  const original = c.last.sensors.input;
+  const actual = c.last.brain;
+  const altered = decide({ ...original, "Odor D": 0 }, c.genome);
+  assert.notEqual(actual.turn, altered.turn);
+  assert.ok(original["Odor D"] > 0);
+  assert.equal(c.genome.loci.length, LOCUS_COUNT);
+  assert.deepEqual(actual.middle.map((n) => n.name), HIDDEN);
+  assert.deepEqual(actual.out.map((n) => n.name), OUTPUTS);
+  assert.ok(actual.middle.every((n) => n.terms.length === INPUTS.length && n.value === Math.tanh(n.sum)));
+  assert.ok(actual.out.every((n) => n.terms.length === HIDDEN.length && n.value === n.sum));
+  for (const n of [...actual.middle, ...actual.out])
+    assert.equal(n.sum, n.terms.reduce((v, t) => v + t.value, n.bias));
+});
+
+test("Acasalar requer intenção mútua e desempata três candidatos por ID", () => {
+  const oneSided = createWorld(data, "reproduction");
+  oneSided.creatures[1].genome = REFERENCE_GENOME;
+  step(oneSided);
+  assert.equal(oneSided.creatures[0].last.proposal, "Acasalar");
+  assert.ok(oneSided.creatures.every((c) => c.activity === null));
+
+  const w = createWorld(data, "reproduction");
+  const [a, b] = w.creatures;
+  b.x = a.x + 1;
+  const c = { ...a, id: 2, x: a.x + 2 };
+  w.creatures = [c, b, a];
+  w.nextId = 3;
+  step(w);
+  assert.deepEqual(w.creatures.map((creature) => creature.last.proposal), Array(3).fill("Acasalar"));
+  assert.equal(a.activity.partner, b.id);
+  assert.equal(b.activity.partner, a.id);
+  assert.equal(c.activity, null);
+});
+
+test("A rota entre os parceiros respeita o raio do corpo na quina da água", () => {
+  const w = createWorld(data, "reproduction");
+  w.map = ["ggggg", "ggggg", "gg~gg", "ggggg", "ggggg"];
+  w.width = w.height = 5;
+  const [a, b] = w.creatures;
+  Object.assign(a, { x: 2.5790593766, y: 1.2675702692 });
+  Object.assign(b, { x: 1.4973685459, y: 1.7087857003 });
+  assert.ok(w.creatures.every((c) => fits(w, c.x, c.y)));
+  step(w);
+  assert.ok(w.creatures.every((c) => c.activity === null));
+  w.map[2] = "ggggg";
+  step(w);
+  assert.equal(a.activity.kind, "Acasalar");
+  assert.equal(b.activity.kind, "Acasalar");
+});
+
+test("O parto é bilateral, gera um único jovem válido e o jovem age no passo seguinte", () => {
+  const w = createWorld(data, "reproduction", { mutationRate: 0 });
+  const parents = [...w.creatures];
+  assert.ok(parents.every((c) => stage(c) === "Adulto"));
+  step(w);
+  assert.ok(parents.every((c) => c.last.activity.status === "started"));
+  run(w, 36);
+  assert.ok(parents.every((c) => c.last.activity.progress === 0.5 && c.speed === 0));
+  run(w, 36);
+  assert.ok(parents.every((c) => c.last.activity.status === "completed"));
+  assert.equal(w.creatures.length, 3);
+  const child = w.creatures[2];
+  assert.ok(fits(w, child.x, child.y));
+  assert.deepEqual(child.parents, [0, 1]);
+  assert.equal(child.generation, 1);
+  assert.equal(child.birthTick, 73);
+  assert.equal(child.age, 0);
+  assert.equal(stage(child), "Jovem");
+  assert.equal(child.last.action, "Aguardando");
+  assert.ok(parents.every((c) => c.fertileAt === w.tick + 720));
+  assert.ok(parents.every((c) => recoverySeconds(w, c) === MATE_COST.recovery && c.reproductiveDrive === 0));
+  assert.equal(recoverySeconds(w, child), 0);
+  assert.equal(child.reproductiveDrive, 0);
+  assert.ok(child.genome.loci.every((value, i) => parents.some((c) => c.genome.loci[i] === value)));
+  assert.ok(parents.every((c) => c.hunger > child.hunger && c.thirst > child.thirst && c.sleep > child.sleep));
+  step(w);
+  assert.notEqual(child.last.action, "Aguardando");
+  assert.equal(child.age, DT);
+});
+
+test("Morte do parceiro ou falta de espaço interrompe o parto sem custos", () => {
+  for (const cause of ["death", "space"]) {
+    const w = createWorld(data, "reproduction");
+    const [a, b] = w.creatures;
+    if (cause === "space") {
+      w.map = ["g"];
+      w.width = w.height = 1;
+      Object.assign(a, { x: 0.48, y: 0.5 });
+      Object.assign(b, { x: 0.52, y: 0.5 });
+    }
+    run(w, 72);
+    assert.equal(a.activity.kind, "Acasalar");
+    if (cause === "death") b.birthTick = -Math.ceil(b.lifespan / DT);
+    step(w);
+    assert.equal(a.last.activity.status, "interrupted");
+    assert.equal(a.fertileAt, 0);
+    assert.ok(a.hunger < 0.2);
+    assert.equal(w.nextId, 2);
+    assert.equal(w.events.filter((e) => e.type === "birth").length, 0);
+    assert.equal(a.last.result, cause === "death" ? "Acasalamento interrompido" : "Sem lugar para o filhote");
+  }
+});
+
+test("Herança usa aproximadamente metade de cada genitor e mutação pequena em cerca de 1% dos loci", () => {
+  const parents = [0, 1].map((value) => ({ version: GENOME_VERSION, loci: Array(LOCUS_COUNT).fill(value) }));
+  const inheritedRng = { state: 12 };
+  const mutatedRng = { state: 12 };
+  let fromSecond = 0;
+  let mutated = 0;
+  const samples = 64;
+  for (let n = 0; n < samples; n++) {
+    const original = inheritGenome(...parents, inheritedRng, 0);
+    const adjusted = inheritGenome(...parents, mutatedRng);
+    for (const [i, value] of original.loci.entries()) {
+      assert.ok(value === 0 || value === 1);
+      fromSecond += value;
+      const delta = Math.abs(adjusted.loci[i] - value);
+      if (delta) mutated++;
+      assert.ok(delta <= 0.09 + Number.EPSILON);
+    }
+  }
+  const count = samples * LOCUS_COUNT;
+  assert.ok(fromSecond / count > 0.47 && fromSecond / count < 0.53);
+  assert.ok(mutated / count > 0.007 && mutated / count < 0.013);
+  assert.deepEqual(inheritedRng, mutatedRng);
+});
+
+test("Genomas individuais determinam aparência e longevidade e a reprodução mantém eventos determinísticos", () => {
+  const w = createWorld(data, "reproduction");
+  const repeat = createWorld(data, "reproduction");
+  repeat.creatures.reverse();
+  assert.notEqual(w.creatures[0].color, w.creatures[1].color);
+  assert.notEqual(w.creatures[0].iris, w.creatures[1].iris);
   for (const c of w.creatures) {
-    assert.equal(c.last.tick, w.tick);
-    for (const n of [...c.last.brain.middle, ...c.last.brain.out]) {
-      assert.equal(
-        n.sum,
-        n.terms.reduce((v, t) => v + t.value, n.bias),
-      );
+    const looks = phenotype(c.genome);
+    assert.equal(c.color, looks.color);
+    assert.equal(c.iris, looks.iris);
+    assert.equal(c.lifespan, looks.lifespan);
+    assert.ok(c.lifespan >= 240 && c.lifespan <= 480);
+  }
+  run(w, 140);
+  run(repeat, 140);
+  for (const world of [w, repeat]) {
+    const founder = world.creatures.find((c) => c.id === 0);
+    founder.birthTick = -Math.ceil(founder.lifespan / DT);
+    step(world);
+    assert.deepEqual(world.events.map((e) => e.type), ["birth", "death"]);
+  }
+  assert.deepEqual(w.events, repeat.events);
+  assert.deepEqual(w.creatures.map((c) => c.genome), repeat.creatures.map((c) => c.genome));
+  assert.deepEqual(w, repeat);
+});
+
+test("O esquema v2 mapeia um genoma v1 por locus, preserva o fenótipo e neutraliza os novos sinais", () => {
+  const legacy = { version: 1, loci: Array(319).fill(0) };
+  Object.assign(legacy.loci, { 0: 0.2, 1: 0.4, 2: -0.1, 256: 0.1, 257: 0.5,
+    274: -10, 283: -9, 292: -8, 301: -5, 310: -7 });
+  const migrated = migrateGenome(legacy);
+  const values = new Map(LOCI.map(({ id }, index) => [id, migrated.loci[index]]));
+  assert.equal(values.size, LOCUS_COUNT);
+  assert.equal(values.get("bias>hidden:h1"), 0.2);
+  assert.equal(values.get("input:hunger>hidden:h1"), 0.4);
+  assert.equal(values.get("input:thirst>hidden:h1"), -0.1);
+  assert.equal(values.get("hidden:h1>output:turn"), 0.5);
+  assert.equal(values.get("input:bowel>hidden:h1"), 0);
+  assert.equal(values.get("bias>output:defecate"), 0);
+  assert.deepEqual(phenotype(migrated), {
+    color: "hsl(15.0 42.0% 47.0%)", iris: "hsl(15.0 77.0% 37.0%)", lifespan: 479.99856320178833,
+  });
+  const inputs = { Fome: 0.8, Sede: 0.4, "Necessidade intestinal": 1, "Resíduo E": 1,
+    "Resíduo F": 1, "Resíduo D": 1, "Impulso reprodutivo": 1, "Recuperação reprodutiva": 1 };
+  const frame = decide(inputs, legacy);
+  assert.equal(frame.middle[0].value, 0.4462436102487797);
+  assert.deepEqual(frame.out.slice(0, 7).map(({ value }) => value), [0.3231218051243898, 0, -10, -9, -8, -5, -7]);
+  assert.equal(frame.winner, "Acasalar");
+  assert.equal(migrateGenome(migrated), migrated);
+  const founders = [42, 17, 73].map((state) => founderGenome({ state }));
+  const defecateBias = LOCI.findIndex(({ id }) => id === "bias>output:defecate");
+  assert.equal(new Set(founders.map(({ loci }) => loci[defecateBias])).size, founders.length);
+});
+
+const stillGenome = { version: GENOME_VERSION, loci: LOCI.map(({ id }) => Number(id === "bias>output:continue")) };
+function urgentCreature() {
+  const w = createWorld(data, "rest");
+  const [c] = w.creatures;
+  Object.assign(c, { x: 12.5, y: 9.5, bowel: 1, sleep: 0.16 });
+  return { w, c };
+}
+
+test("A urgência mínima limita a proposta genética e uma interrupção não dá alívio", () => {
+  const { w, c } = urgentCreature();
+  const loci = stillGenome.loci.slice();
+  loci[LOCI.findIndex(({ id }) => id === "bias>output:defecate")] = 2;
+  c.genome = { version: GENOME_VERSION, loci };
+  c.bowel = BOWEL_MIN - 0.1;
+  step(w);
+  assert.equal(c.last.proposal, "Fazer cocô");
+  assert.equal(c.last.action, "Continuar");
+  c.bowel = BOWEL_MIN;
+  step(w);
+  assert.equal(c.last.activity.status, "started");
+  c.bowel = BOWEL_MIN - 0.1;
+  step(w);
+  assert.equal(c.last.activity.status, "interrupted");
+  assert.ok(c.bowel > BOWEL_MIN - 0.1);
+  assert.equal(w.waste.length, 0);
+});
+
+test("O depósito só aparece ao concluir, afeta os outros no passo seguinte e expira após 30 s", () => {
+  const { w, c } = urgentCreature();
+  const near = { ...c, id: 2, genome: stillGenome, bowel: 0.2, x: c.x + 0.6 };
+  const far = { ...near, id: 3, x: c.x + 1.6 };
+  w.creatures.push(near, far);
+  run(w, 24);
+  assert.equal(c.last.activity.status, "active");
+  assert.equal(c.last.action, "Fazer cocô");
+  assert.equal(c.x, 12.5);
+  assert.equal(c.speed, 0);
+  assert.equal(c.bowel, 1);
+  assert.equal(w.waste.length, 0);
+  step(w);
+  assert.equal(c.last.activity.status, "completed");
+  assert.ok(c.bowel < 0.3);
+  assert.deepEqual(w.waste, [{ x: c.x, y: c.y, tick: 25, owner: c.id }]);
+  assert.equal(sense(w, near).input["Resíduo F"], 0);
+  assert.equal(near.health, 1);
+  step(w);
+  assert.ok(near.health < 1);
+  assert.equal(near.damageCause, "Exposição a resíduos");
+  assert.equal(c.damageCause, null);
+  assert.ok(far.last.sensors.input["Resíduo F"] > 0);
+  assert.equal(far.health, 1);
+  c.birthTick = -100_000;
+  step(w);
+  assert.ok(c.death);
+  assert.equal(w.waste.length, 1);
+  w.creatures = [];
+  run(w, 25 + Math.round(WASTE_LIFETIME / DT) - w.tick - 1);
+  assert.equal(w.waste.length, 1);
+  step(w);
+  assert.equal(w.waste.length, 0);
+});
+
+test("Pressão intestinal depende da porção e causa dano, e morte antes da conclusão não alivia nem deposita", () => {
+  const meal = createWorld(data, "food");
+  const [eater] = meal.creatures;
+  run(meal, 73);
+  const before = eater.bowel;
+  run(meal, 24);
+  assert.ok(eater.bowel - before > 0.26 && eater.bowel - before < 0.27);
+
+  const { w, c } = urgentCreature();
+  step(w);
+  assert.equal(c.damageCause, "Pressão intestinal");
+  assert.ok(c.health < 1);
+  run(w, 23);
+  c.health = 0.000001;
+  step(w);
+  assert.ok(c.death);
+  assert.equal(c.last.activity.status, "interrupted");
+  assert.equal(c.bowel, 1);
+  assert.equal(w.waste.length, 0);
+});
+
+test("O dano por resíduo é limitado quando vários depósitos se sobrepõem", () => {
+  const { w, c } = urgentCreature();
+  Object.assign(c, { genome: stillGenome, bowel: 0.17 });
+  w.waste = Array.from({ length: 100 }, () => ({ x: c.x, y: c.y, tick: 0, owner: 991 }));
+  step(w);
+  assert.ok(Math.abs(c.health - (1 - WASTE_DAMAGE * DT)) < 1e-12);
+  assert.equal(c.damageCause, "Exposição a resíduos");
+});
+
+test("Após os custos de acasalamento, a recuperação decresce e o impulso volta gradualmente", () => {
+  const w = createWorld(data, "reproduction");
+  const [parent] = w.creatures;
+  run(w, 72);
+  const before = { hunger: parent.hunger, thirst: parent.thirst, sleep: parent.sleep };
+  step(w);
+  for (const [key, growth] of [["hunger", 0.0032], ["thirst", 0.005], ["sleep", 0.0038]])
+    assert.ok(Math.abs(parent[key] - before[key] - MATE_COST[key] - growth * DT) < 1e-12);
+  assert.equal(recoverySeconds(w, parent), 30);
+  assert.equal(parent.reproductiveDrive, 0);
+  run(w, 719);
+  assert.ok(recoverySeconds(w, parent) > 0);
+  assert.equal(parent.reproductiveDrive, 0);
+  step(w);
+  assert.equal(recoverySeconds(w, parent), 0);
+  const emerging = parent.reproductiveDrive;
+  assert.ok(emerging > 0 && emerging < 0.01);
+  run(w, 24);
+  assert.ok(parent.reproductiveDrive > emerging);
+});
+
+test("O mesmo genoma e rastro produzem percursos de aproximação e afastamento em estados diferentes", () => {
+  const high = createWorld(data, "social");
+  const recovery = createWorld(data, "social-recovery");
+  const clear = createWorld(data, "social");
+  clear.trails.clear();
+  assert.equal(high.creatures[0].genome, recovery.creatures[0].genome);
+  assert.deepEqual(high.trails, recovery.trails);
+  for (const w of [high, recovery, clear]) run(w, 72);
+  const [attracted, repelled, control] = [high, recovery, clear].map((w) => w.creatures[0]);
+  assert.ok(attracted.x - 12.5 > 4);
+  assert.ok(Math.abs(attracted.y - 8.5) < 0.1);
+  assert.ok(repelled.y - 9.8 > 4);
+  assert.ok(control.y - 9.8 > 1);
+});
+
+test("Variantes desviam de um depósito, e inverter apenas o locus de giro leva ao dano na mesma rota", () => {
+  const site = { x: 14.8, y: 9.15, tick: 0, owner: 991 };
+  const turn = LOCI.findIndex(({ id }) => id === "hidden:h10>output:turn");
+  for (const state of [42, 17, 73]) {
+    const normal = founderGenome({ state });
+    for (const inverted of [false, true]) {
+      const w = createWorld(data, "social");
+      const [c] = w.creatures;
+      const genome = { ...normal, loci: [...normal.loci] };
+      if (inverted) genome.loci[turn] *= -1;
+      w.trails.clear();
+      w.waste.push(site);
+      Object.assign(c, { x: 12.5, y: 9.5, genome, reproductiveDrive: 0 });
+      let minimum = dist(c, site);
+      for (let i = 0; i < 48; i++) {
+        step(w);
+        minimum = Math.min(minimum, dist(c, site));
+      }
+      assert.equal(minimum < WASTE_DAMAGE_RANGE, inverted);
+      assert.equal(c.health < 1, inverted);
     }
   }
 });

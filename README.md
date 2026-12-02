@@ -8,7 +8,7 @@ Abra o simulador em [mathiasfk.github.io/sim-creatures](https://mathiasfk.github
 
 O workflow **GitHub Pages** publica a `main` na raiz do site a cada push. A fonte de publicação em **Settings → Pages** é **GitHub Actions**.
 
-Cada PR aberto contra a `main` a partir de uma branch do próprio repositório ganha uma pré-visualização em `https://mathiasfk.github.io/sim-creatures/previews/pr-N/`, em que `N` é o número do PR. Cada push na branch atualiza a pré-visualização, e o fechamento do PR a remove na publicação seguinte. Os links ficam no resumo da execução do workflow e no [índice de pré-visualizações](https://mathiasfk.github.io/sim-creatures/previews/).
+Cada PR aberto contra a `main` a partir de uma branch do próprio repositório ganha uma pré-visualização em `https://mathiasfk.github.io/sim-creatures/previews/pr-N/`, em que `N` é o número do PR. Cada push na branch atualiza a pré-visualização. Após o merge ou fechamento do PR, a publicação seguinte remove a pasta e o link da prévia. Os links ficam no resumo da execução do workflow e no [índice de pré-visualizações](https://mathiasfk.github.io/sim-creatures/previews/).
 
 ## Executar localmente
 
@@ -54,7 +54,7 @@ O renderizador em `src/render.mjs` monta uma imagem estática do terreno. A fun�
 Com Node.js 18 ou posterior, rode a suíte a partir da raiz.
 
 ```sh
-node --test tests/engine.test.mjs
+node --test tests/*.test.mjs
 ```
 
 Os testes cobrem os quatro comportamentos, leitura e expiração de rastros, audição por velocidade e distância, rebrote, colisão com quinas e bordas, disputa simultânea pelo mesmo alimento e repetibilidade do reset. O teste de trilha compara duas execuções idênticas, uma com os depósitos iniciais de Anil e outra com esses depósitos removidos.

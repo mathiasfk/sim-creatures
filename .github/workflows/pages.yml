@@ -25,6 +25,8 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Verify preview cleanup
+        run: node --test tests/pages.test.mjs
       - name: Assemble site and previews
         id: assemble
         env:

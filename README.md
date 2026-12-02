@@ -6,7 +6,9 @@ Simulador de criaturas em português, com mapa fixo, movimento contínuo em Canv
 
 Abra o simulador em [mathiasfk.github.io/sim-creatures](https://mathiasfk.github.io/sim-creatures/).
 
-O GitHub Pages publica os arquivos estáticos da raiz da branch `main` a cada atualização. O arquivo `.nojekyll` desativa o processamento pelo Jekyll.
+O workflow **GitHub Pages** publica a `main` na raiz do site a cada push. A fonte de publicação em **Settings → Pages** é **GitHub Actions**.
+
+Cada PR aberto contra a `main` a partir de uma branch do próprio repositório ganha uma pré-visualização em `https://mathiasfk.github.io/sim-creatures/previews/pr-N/`, em que `N` é o número do PR. Cada push na branch atualiza a pré-visualização, e o fechamento do PR a remove na publicação seguinte. Os links ficam no resumo da execução do workflow e no [índice de pré-visualizações](https://mathiasfk.github.io/sim-creatures/previews/).
 
 ## Executar localmente
 

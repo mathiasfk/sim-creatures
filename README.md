@@ -2,7 +2,13 @@
 
 Simulador de criaturas em português, com mapa fixo, movimento contínuo em Canvas 2D e uma rede neural feedforward por criatura. A simulação roda inteiramente no navegador. A demonstração principal abre com 12 indivíduos no Vale das Amoras.
 
-## Executar
+## GitHub Pages
+
+Abra o simulador em [mathiasfk.github.io/sim-creatures](https://mathiasfk.github.io/sim-creatures/).
+
+O GitHub Pages publica os arquivos estáticos da raiz da branch `main` a cada atualização. O arquivo `.nojekyll` desativa o processamento pelo Jekyll.
+
+## Executar localmente
 
 Na raiz do projeto, inicie um servidor de arquivos estáticos com Python 3.
 

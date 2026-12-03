@@ -141,7 +141,7 @@ let w,
   displayedTick = -1;
 const view = new WorldView($("#world"));
 const statsDialog = $("#world-stats");
-const statsView = new WorldStatsView(statsDialog);
+const statsView = new WorldStatsView(statsDialog, engineLabel);
 const scenarioSelect = $("#scenario"),
   individual = $("#individual"),
   details = $("#details"),

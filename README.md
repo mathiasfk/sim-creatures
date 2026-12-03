@@ -39,7 +39,7 @@ Click a creature on the map or choose one in **Inspector**. **Follow creature** 
 
 ## World statistics
 
-Open **World statistics** from the toolbar. The population chart changes at births and deaths. The food chart sums ripe, unreserved portions, so a half portion counts as 0.5 blackberry. Move the cursor over a chart, tap a point, or use the shared simulated-time slider to read both values. The history starts at step zero, records changes and one-second samples even while the dialog is closed, and starts fresh on **Reset** or a scenario change. Older samples are summarized when the history reaches its storage limit.
+Open **World statistics** from the toolbar. The population chart changes at births and deaths. The food chart sums ripe, unreserved portions, so a half portion counts as 0.5 blackberry. Move the cursor over either time chart, tap a point, or use the shared simulated-time slider to read the values for that step. The **Causes of death** bars show cumulative deaths up to the selected step, with each bar sized by its share of the total. The history starts at step zero, records even while the dialog is closed, and starts fresh on **Reset** or a scenario change. Older population and food samples are summarized when the history reaches its storage limit. Death counts remain exact at each selected step.
 
 ## Reproducible scenarios
 

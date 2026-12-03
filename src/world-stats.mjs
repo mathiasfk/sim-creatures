@@ -34,10 +34,22 @@ function summarize(points, groupSize) {
   return reduced;
 }
 
+function throughTick(points, tick) {
+  let lo = 0, hi = points.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (points[mid].tick <= tick) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 export class WorldHistory {
   constructor(world, ticksPerSecond) {
     this.ticksPerSecond = ticksPerSecond;
     this.series = Object.fromEntries(metrics.map(({ id }) => [id, []]));
+    this.deaths = new Map();
+    this.recordedEvents = 0;
     this.revision = 0;
     this.tick = -1;
     this.compressedThrough = 0;
@@ -47,6 +59,14 @@ export class WorldHistory {
   record(world, manual = false) {
     if (world.tick <= this.tick) return;
     this.tick = world.tick;
+    const events = world.events;
+    while (this.recordedEvents < (events?.length ?? 0)) {
+      const event = events[this.recordedEvents++];
+      if (event.type !== "death") continue;
+      const previous = this.deaths.get(event.cause);
+      if (previous) previous.push(event);
+      else this.deaths.set(event.cause, [event]);
+    }
     for (const metric of metrics) {
       const points = this.series[metric.id];
       const value = metric.value(world);
@@ -64,13 +84,12 @@ export class WorldHistory {
 
   at(id, tick) {
     const points = this.series[id];
-    let lo = 0, hi = points.length;
-    while (lo < hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (points[mid].tick <= tick) lo = mid + 1;
-      else hi = mid;
-    }
-    return points[Math.max(0, lo - 1)].value;
+    return points[Math.max(0, throughTick(points, tick) - 1)].value;
+  }
+
+  deathsAt(tick) {
+    return Array.from(this.deaths, ([cause, events]) => [cause, throughTick(events, tick)])
+      .filter(([, count]) => count > 0);
   }
 }
 
@@ -120,8 +139,9 @@ function chart(svg, history, metric, width, end) {
 }
 
 export class WorldStatsView {
-  constructor(dialog) {
+  constructor(dialog, causeLabel) {
     this.dialog = dialog;
+    this.causeLabel = causeLabel;
     this.range = dialog.querySelector("#stats-time");
     this.time = dialog.querySelector("#stats-time-value");
     this.compressed = dialog.querySelector("#stats-compressed");
@@ -131,7 +151,17 @@ export class WorldStatsView {
           <output id="stats-${metric.id}-value" aria-labelledby="stats-${metric.id}-label" aria-live="off"></output></header>
         ${metric.unit ? `<p>${metric.unit}</p>` : ""}
         <svg id="stats-${metric.id}-chart" role="img" aria-label="${metric.label} over simulated time"></svg>
-      </section>`).join("");
+      </section>`).join("") + `
+      <section class="stats-chart" aria-labelledby="stats-deaths-label">
+        <header><h3 id="stats-deaths-label">Causes of death</h3>
+          <output id="stats-deaths-total" aria-label="Total deaths" aria-live="off"></output></header>
+        <p>Deaths up to the selected time</p>
+        <p id="stats-deaths-empty">No deaths recorded.</p>
+        <ul class="stats-deaths" id="stats-deaths" role="list" hidden></ul>
+      </section>`;
+    this.deathTotal = dialog.querySelector("#stats-deaths-total");
+    this.deathEmpty = dialog.querySelector("#stats-deaths-empty");
+    this.deathList = dialog.querySelector("#stats-deaths");
     this.charts = metrics.map((metric) => ({
       metric,
       svg: dialog.querySelector(`#stats-${metric.id}-chart`),
@@ -200,6 +230,35 @@ export class WorldStatsView {
       value.value = metric.format(this.history.at(metric.id, tick));
       readings.push(`${metric.label}: ${value.value}`);
     }
+    readings.push(this.renderDeaths(tick));
     this.range.setAttribute("aria-valuetext", [`${when}, step ${tick}`, ...readings].join(", "));
+  }
+
+  renderDeaths(tick) {
+    const causes = this.history.deathsAt(tick)
+      .map(([cause, count]) => [this.causeLabel(cause), count])
+      .sort(([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b));
+    const total = causes.reduce((sum, [, count]) => sum + count, 0);
+    const reading = [`Total deaths: ${total}`, ...causes.map(([label, count]) => `${label}: ${count}`)].join(", ");
+    if (reading === this.deathReading) return reading;
+    this.deathReading = reading;
+    this.deathTotal.value = total;
+    this.deathEmpty.hidden = total > 0;
+    this.deathList.hidden = total === 0;
+    const document = this.dialog.ownerDocument;
+    this.deathList.replaceChildren(...causes.map(([label, count]) => {
+      const row = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = label;
+      const value = document.createElement("span");
+      value.textContent = count;
+      const bar = document.createElement("span");
+      bar.className = "stats-death-bar";
+      bar.setAttribute("aria-hidden", "true");
+      bar.style.width = `${100 * count / total}%`;
+      row.append(name, value, bar);
+      return row;
+    }));
+    return reading;
   }
 }

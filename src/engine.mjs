@@ -35,6 +35,7 @@ export const SCENARIOS = {
   rest: "Hora do descanso",
   trail: "Na pista do rastro",
   reproduction: "Dois pais",
+  bodies: "Cadáver próximo",
   social: "Rastro com impulso alto",
   "social-recovery": "Rastro durante recuperação",
 };
@@ -113,10 +114,10 @@ function odors(w, p, id, foodNearby) {
     }
   return { food: clamp(food), trail: clamp(trail / 2) };
 }
-function ray(w, c, offset, foodNearby, creaturesNearby) {
+function ray(w, c, offset, foodNearby, creaturesNearby, bodiesNearby) {
   const angle = c.angle + offset;
   const found = { Grama: 0, Terra: 0, Água: 0, Comida: 0, Criatura: 0 };
-  let end = c;
+  let end = c, body = 0;
   for (let r = 0.28; r <= VISION; r += 0.18) {
     const p = point(c, angle, r),
       t = tile(w, p.x, p.y);
@@ -130,8 +131,10 @@ function ray(w, c, offset, foodNearby, creaturesNearby) {
     if (creaturesNearby.some((a) => (a.x - p.x) ** 2 + (a.y - p.y) ** 2 < RADIUS ** 2))
       found.Criatura = Math.max(found.Criatura, v);
     if (TERRAIN[t].blocksVision) break;
+    if (bodiesNearby.some((a) => (a.x - p.x) ** 2 + (a.y - p.y) ** 2 < RADIUS ** 2))
+      body = Math.max(body, v);
   }
-  return { end, found };
+  return { end, found, body };
 }
 const CELL_SIZE = 4;
 const spatialKey = (p) => Math.floor(p.x / CELL_SIZE) + "," + Math.floor(p.y / CELL_SIZE);
@@ -165,6 +168,7 @@ export const WASTE_DAMAGE_RANGE = 0.85;
 export const WASTE_DAMAGE = 0.055;
 export const BOWEL_MIN = 0.24;
 export const BODY_LIFETIME = 30;
+export const BODY_SCENT_RANGE = 3.5;
 export const BODY_DAMAGE_RANGE = 1.3;
 export const BODY_DAMAGE = 0.07;
 
@@ -174,11 +178,11 @@ export function wasteFreshness(w, deposit) {
 export function bodyFreshness(w, body) {
   return clamp(1 - (w.tick - body.tick) * DT / BODY_LIFETIME);
 }
-function bodyExposure(w, c, bodies) {
+function bodySignal(w, point, bodies, range) {
   let total = 0;
   for (const body of bodies) {
     if (body.tick >= w.tick) continue;
-    total += bodyFreshness(w, body) * Math.max(0, 1 - dist(c, body) / BODY_DAMAGE_RANGE);
+    total += bodyFreshness(w, body) * Math.max(0, 1 - dist(point, body) / range);
     if (total >= 1) return 1;
   }
   return total;
@@ -191,7 +195,8 @@ function wasteAt(w, point, deposits, range, ownId = null) {
   }
   return clamp(total);
 }
-export function sense(w, c, foodNearby = w.food, creaturesNearby = w.creatures, wasteNearby = w.waste) {
+export function sense(w, c, foodNearby = w.food, creaturesNearby = w.creatures,
+  wasteNearby = w.waste, bodiesNearby = w.bodies) {
   const probes = [-0.85, 0, 0.85].map((a) => point(c, c.angle + a, 1));
   const samples = probes.map((p) => odors(w, p, c.id, foodNearby));
   const ears = [0, 0];
@@ -206,7 +211,9 @@ export function sense(w, c, foodNearby = w.food, creaturesNearby = w.creatures, 
   }
   const foodsVisible = foodNearby.filter((f) => f.ready && dist(f, c) < VISION + 0.38);
   const creaturesVisible = creaturesNearby.filter((other) => other.id !== c.id && dist(other, c) < VISION + RADIUS);
-  const rays = [-0.57, 0, 0.57].map((a) => ray(w, c, a, foodsVisible, creaturesVisible));
+  const bodiesVisible = bodiesNearby.filter((body) => body.tick < w.tick &&
+    bodyFreshness(w, body) > 0 && dist(body, c) < VISION + RADIUS);
+  const rays = [-0.57, 0, 0.57].map((a) => ray(w, c, a, foodsVisible, creaturesVisible, bodiesVisible));
   let closest = Infinity;
   const ready = reproductiveReady(w, c);
   if (ready) {
@@ -235,6 +242,8 @@ export function sense(w, c, foodNearby = w.food, creaturesNearby = w.creatures, 
     ...probes.map((p) => wasteAt(w, p, wasteNearby, WASTE_RANGE)),
     c.reproductiveDrive,
     recoverySeconds(w, c) / (COOLDOWN * DT),
+    ...probes.map((p) => bodySignal(w, p, bodiesNearby, BODY_SCENT_RANGE)),
+    ...rays.map((r) => r.body),
   ];
   return {
     input: Object.fromEntries(INPUTS.map((n, i) => [n, values[i]])),
@@ -427,6 +436,8 @@ export function createWorld(data, scenario = "vale", { seed = 42, mutationRate =
     if (scenario === "water")
       Object.assign(c, { x: 23.5, y: 7.5, thirst: 0.88 });
     if (scenario === "rest") c.sleep = 0.96;
+    if (scenario === "bodies")
+      w.bodies.push({ x: 12.5, y: 5.25, angle: 0, tick: -1 });
     if (scenario === "trail") {
       const other = creature(w, 12.5, 8.5, 0, founderGenome(genetics, false));
       other.sleep = 1;
@@ -471,7 +482,7 @@ function updateHealth(w, c, wasteNearby, bodiesNearby) {
   }
   const exposure = wasteAt(w, c, wasteNearby, WASTE_DAMAGE_RANGE, c.id);
   let largest = exposure * WASTE_DAMAGE;
-  const bodyDamage = bodyExposure(w, c, bodiesNearby) * BODY_DAMAGE;
+  const bodyDamage = bodySignal(w, c, bodiesNearby, BODY_DAMAGE_RANGE) * BODY_DAMAGE;
   let damage = largest + bodyDamage;
   let cause = largest ? "Exposição a resíduos" : null;
   if (bodyDamage > largest) {
@@ -769,8 +780,8 @@ export function step(w) {
     const foodNearby = around(foodCells, c, SMELL + 1);
     const nearby = around(creatureCells, c, HEARING);
     const wasteNearby = around(wasteCells, c, WASTE_RANGE + 1);
-    const bodiesNearby = around(bodyCells, c, BODY_DAMAGE_RANGE);
-    const sensors = sense(w, c, foodNearby, nearby, wasteNearby);
+    const bodiesNearby = around(bodyCells, c, Math.max(VISION + RADIUS, BODY_SCENT_RANGE + 1));
+    const sensors = sense(w, c, foodNearby, nearby, wasteNearby, bodiesNearby);
     const brain = decide(sensors.input, c.genome);
     return { c, sensors, brain, foodNearby, wasteNearby, bodiesNearby, choices: choices(w, c, brain) };
   });

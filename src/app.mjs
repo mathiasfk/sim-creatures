@@ -30,6 +30,7 @@ const scenarioLabels = {
   rest: "Time to Rest",
   trail: "Following a Scent Trail",
   reproduction: "Two Parents",
+  bodies: "Corpse Nearby",
   social: "Social Trail · High Drive",
   "social-recovery": "Social Trail · Recovery",
 };
@@ -99,17 +100,20 @@ const sensorLabels = {
   Odor: ["Food scent", "Food scent"],
   Rastro: ["Trail", "Scent trail"],
   Resíduo: ["Waste", "Waste scent"],
+  "Odor de cadáver": ["Corpse scent", "Corpse scent"],
   Som: ["Sound", "Footsteps"],
   Grama: ["Grass", "Vision · grass"],
   Terra: ["Dirt", "Vision · dirt"],
   Água: ["Water", "Vision · water"],
   Comida: ["Food", "Vision · food"],
   Criatura: ["Creature", "Vision · creature"],
+  Cadáver: ["Corpse", "Vision · corpse"],
 };
 const directionLabels = { E: "L", C: "C", F: "F", D: "R" };
 function engineLabel(name) {
   if (Object.hasOwn(engineLabels, name)) return engineLabels[name];
-  const [sensor, direction] = name.split(" ");
+  const direction = name.slice(-1);
+  const sensor = name.slice(0, -2);
   return sensorLabels[sensor]
     ? sensorLabels[sensor][0] + " " + directionLabels[direction]
     : name;
@@ -312,7 +316,7 @@ function drawDetails() {
             "<tr><td>" +
             channel +
             "</td>" +
-            ["E", ["Rastro", "Resíduo"].includes(key) ? "F" : "C", "D"]
+            ["E", ["Rastro", "Resíduo", "Odor de cadáver"].includes(key) ? "F" : "C", "D"]
               .map(
                 (k) =>
                   "<td>" +

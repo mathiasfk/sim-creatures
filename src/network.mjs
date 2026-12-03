@@ -33,19 +33,26 @@ const nodes = (names, ids, layer) => names.map((name, index) => Object.freeze({ 
 const legacyInputs = nodes(LEGACY_INPUTS, legacyInputIds, "input");
 const legacyHiddenNodes = nodes(LEGACY_HIDDEN, LEGACY_HIDDEN.map((name) => name.toLowerCase()), "hidden");
 const legacyOutputNodes = nodes(LEGACY_OUTPUTS, ["turn", "speed", "eat", "drink", "rest", "mate", "continue"], "output");
-const newInputs = nodes(
+const v2ExtraInputs = nodes(
   ["Necessidade intestinal", "Resíduo E", "Resíduo F", "Resíduo D", "Impulso reprodutivo", "Recuperação reprodutiva"],
   ["bowel", "waste-left", "waste-front", "waste-right", "reproductive-drive", "recovery"],
   "input",
 );
-const newHidden = ["H9", "H10", "H11", "H12", "H13", "H14"];
-export const INPUT_NODES = Object.freeze([...legacyInputs, ...newInputs]);
-export const HIDDEN_NODES = Object.freeze([...legacyHiddenNodes, ...nodes(newHidden, newHidden.map((name) => name.toLowerCase()), "hidden")]);
+const v2HiddenNames = ["H9", "H10", "H11", "H12", "H13", "H14"];
+const v2Inputs = [...legacyInputs, ...v2ExtraInputs];
+const v2HiddenNodes = [...legacyHiddenNodes, ...nodes(v2HiddenNames, v2HiddenNames.map((name) => name.toLowerCase()), "hidden")];
+const bodyInputs = nodes(
+  ["Odor de cadáver E", "Odor de cadáver F", "Odor de cadáver D", "Cadáver E", "Cadáver C", "Cadáver D"],
+  ["body-scent-left", "body-scent-front", "body-scent-right", "vision-body-left", "vision-body-front", "vision-body-right"],
+  "input",
+);
+export const INPUT_NODES = Object.freeze([...v2Inputs, ...bodyInputs]);
+export const HIDDEN_NODES = Object.freeze([...v2HiddenNodes, ...nodes(["H15", "H16", "H17"], ["h15", "h16", "h17"], "hidden")]);
 export const OUTPUT_NODES = Object.freeze([...legacyOutputNodes, ...nodes(["Fazer cocô"], ["defecate"], "output")]);
 export const INPUTS = INPUT_NODES.map(({ name }) => name);
 export const HIDDEN = HIDDEN_NODES.map(({ name }) => name);
 export const OUTPUTS = OUTPUT_NODES.map(({ name }) => name);
-export const GENOME_VERSION = 2;
+export const GENOME_VERSION = 3;
 const loci = (sources, targets) => targets.flatMap((target) => [null, ...sources].map((source) => {
   const sourceId = source?.id ?? null;
   return Object.freeze({ id: `${sourceId ?? "bias"}>${target.id}`, sourceId, targetId: target.id });
@@ -53,15 +60,20 @@ const loci = (sources, targets) => targets.flatMap((target) => [null, ...sources
 const INPUT_LOCI = loci(INPUT_NODES, HIDDEN_NODES);
 export const LOCI = Object.freeze([...INPUT_LOCI, ...loci(HIDDEN_NODES, OUTPUT_NODES)]);
 const LEGACY_LOCI = [...loci(legacyInputs, legacyHiddenNodes), ...loci(legacyHiddenNodes, legacyOutputNodes)];
+const V2_LOCI = [...loci(v2Inputs, v2HiddenNodes), ...loci(v2HiddenNodes, OUTPUT_NODES)];
 const locusIndex = new Map(LOCI.map(({ id }, index) => [id, index]));
 const legacyPositions = LEGACY_LOCI.map(({ id }) => locusIndex.get(id));
+const v2Positions = V2_LOCI.map(({ id }) => locusIndex.get(id));
+const inheritedPositions = new Set(v2Positions);
+const bodyPositions = LOCI.flatMap((_, i) => inheritedPositions.has(i) ? [] : [i]);
 export const LOCUS_COUNT = LOCI.length;
 export function migrateGenome(genome) {
   if (genome.version === GENOME_VERSION && genome.loci.length === LOCUS_COUNT) return genome;
-  if (genome.version !== 1 || genome.loci.length !== LEGACY_LOCI.length)
+  const positions = genome.version === 1 ? legacyPositions : genome.version === 2 ? v2Positions : null;
+  if (!positions || genome.loci.length !== positions.length)
     throw new Error(`Unsupported genome schema (${genome.version}) or locus count (${genome.loci.length})`);
   const mapped = Array(LOCUS_COUNT).fill(0);
-  legacyPositions.forEach((position, index) => { mapped[position] = genome.loci[index]; });
+  positions.forEach((position, index) => { mapped[position] = genome.loci[index]; });
   return Object.freeze({ version: GENOME_VERSION, loci: Object.freeze(mapped) });
 }
 export const MUTATION_RATE = 0.01;
@@ -101,12 +113,22 @@ const wasteAndDrive = [
   [-4.1, { "Rastro E": -4, "Rastro D": 4, "Som E": -0.7, "Som D": 0.7,
     "Criatura E": -0.3, "Criatura D": 0.3, "Recuperação reprodutiva": 4.1 }],
 ];
+// Side signals steer away. A small right turn breaks ties for a body directly ahead.
+const bodyHidden = [
+  [0, { "Odor de cadáver E": 4, "Odor de cadáver D": -4 }],
+  [0, { "Cadáver E": 3, "Cadáver D": -3 }],
+  [0, { "Cadáver C": 2.2, "Odor de cadáver F": 0.75 }],
+];
+const bodySteering = { H15: 1.2, H16: 1.35, H17: 0.35 };
 const referenceOutputs = [...legacyOutputs, [-0.85, { H9: 2.2 }]];
 export const REFERENCE_GENOME = Object.freeze({
   version: GENOME_VERSION,
-  loci: Object.freeze([...encode([...legacyHidden, ...wasteAndDrive], INPUTS), ...encode(referenceOutputs, HIDDEN)]),
+  loci: Object.freeze([
+    ...encode([...legacyHidden, ...wasteAndDrive, ...bodyHidden], INPUTS),
+    ...encode([[0, { ...legacyOutputs[0][1], ...bodySteering }], ...referenceOutputs.slice(1)], HIDDEN),
+  ]),
 });
-const steering = [0, { H4: -1.45, H6: -0.32, H7: 0.22, H10: 1.8, H11: -1.7, H12: 1.7, H13: 1.7, H14: -1.7 }];
+const steering = [0, { H4: -1.45, H6: -0.32, H7: 0.22, H10: 1.8, H11: -1.7, H12: 1.7, H13: 1.7, H14: -1.7, ...bodySteering }];
 const legacyFounderHidden = [...legacyHidden.slice(0, -1), [-0.7, {
   "Proximidade de parceiro": 1.3, "Prontidão reprodutiva": 0.7, Saúde: 0.15, "Rastro F": 0.1,
 }]];
@@ -116,7 +138,7 @@ const legacyFounderLoci = [...encode(legacyFounderHidden, LEGACY_INPUTS), ...enc
 const founderLoci = [
   ...encode([...legacyFounderHidden.slice(0, -1), [-0.85, {
     ...legacyFounderHidden.at(-1)[1], "Impulso reprodutivo": 0.25,
-  }], ...wasteAndDrive], INPUTS),
+  }], ...wasteAndDrive, ...bodyHidden], INPUTS),
   ...encode([steering, ...legacyFounderOutputs.slice(1), referenceOutputs.at(-1)], HIDDEN),
 ];
 export const SOCIAL_GENOME = Object.freeze({ version: GENOME_VERSION, loci: Object.freeze(founderLoci) });
@@ -126,10 +148,12 @@ export function random(rng) {
   return rng.state / 4294967296;
 }
 export function founderGenome(rng, fertile = true) {
-  return {
-    version: GENOME_VERSION,
-    loci: (fertile ? founderLoci : REFERENCE_GENOME.loci).map((value) => value + (random(rng) - 0.5) * 0.1),
-  };
+  const weights = [...(fertile ? founderLoci : REFERENCE_GENOME.loci)];
+  // Keep the seeded variation of older loci independent of the new dimensions.
+  const extra = { state: (rng.state ^ 0x6c8e9cf5) >>> 0 };
+  for (const index of v2Positions) weights[index] += (random(rng) - 0.5) * 0.1;
+  for (const index of bodyPositions) weights[index] += (random(extra) - 0.5) * 0.1;
+  return { version: GENOME_VERSION, loci: weights };
 }
 export function inheritGenome(a, b, rng, rate = MUTATION_RATE) {
   a = migrateGenome(a);

@@ -6,6 +6,7 @@ import {
   BODY_DAMAGE,
   BODY_DAMAGE_RANGE,
   BODY_LIFETIME,
+  BODY_SCENT_RANGE,
   bodyFreshness,
   createWorld,
   decide,
@@ -430,7 +431,7 @@ test("Genomas individuais determinam aparência e longevidade e a reprodução m
   assert.deepEqual(w, repeat);
 });
 
-test("O esquema v2 mapeia um genoma v1 por locus, preserva o fenótipo e neutraliza os novos sinais", () => {
+test("O esquema atual mapeia um genoma v1 por locus, preserva o fenótipo e neutraliza os novos sinais", () => {
   const legacy = { version: 1, loci: Array(319).fill(0) };
   Object.assign(legacy.loci, { 0: 0.2, 1: 0.4, 2: -0.1, 256: 0.1, 257: 0.5,
     274: -10, 283: -9, 292: -8, 301: -5, 310: -7 });
@@ -777,4 +778,76 @@ test("Variantes desviam de um depósito, e inverter apenas o locus de giro leva 
       assert.equal(c.health < 1, inverted);
     }
   }
+});
+
+
+test("Cadáver visível e cheiro de cadáver ocupam canais próprios e induzem desvio", () => {
+  const w = createWorld(data, "bodies");
+  const [c] = w.creatures;
+  const clean = createWorld(data, "bodies");
+  clean.bodies = [];
+  const cleanReading = sense(clean, clean.creatures[0]).input;
+  const { input } = c.last.sensors;
+  assert.ok(input["Cadáver E"] > 0);
+  assert.ok(input["Odor de cadáver E"] > input["Odor de cadáver D"]);
+  for (const name of ["Criatura E", "Criatura C", "Criatura D", "Resíduo E", "Resíduo F", "Resíduo D"])
+    assert.equal(input[name], cleanReading[name]);
+  const expected = decide(input, c.genome);
+  assert.ok(expected.turn > decide(cleanReading, c.genome).turn);
+  const angle = c.angle;
+  step(w);
+  step(clean);
+  assert.ok(c.angle - angle > clean.creatures[0].angle - angle);
+});
+
+test("Cheiro de cadáver não exige linha de visão e enfraquece até decompor", () => {
+  const w = createWorld(data, "bodies");
+  const [c] = w.creatures;
+  w.map = Array(12).fill("ggggggggggg~gggggggg");
+  Object.assign(w, { width: w.map[0].length, height: w.map.length });
+  Object.assign(c, { x: 10.5, y: 6.5, angle: 0 });
+  const body = { x: 12.5, y: 6.5, angle: 0, tick: 0 };
+  w.bodies = [body];
+  let input = sense(w, c).input;
+  assert.equal(input["Odor de cadáver F"], 0);
+  assert.equal(input["Cadáver C"], 0);
+  w.tick = 1;
+  input = sense(w, c).input;
+  const fresh = input["Odor de cadáver F"];
+  assert.ok(fresh > 0);
+  assert.equal(input["Cadáver C"], 0);
+  w.map = w.map.map((row) => row.replace("~", "g"));
+  assert.ok(sense(w, c).input["Cadáver C"] > 0);
+  body.x = c.x + Math.max(VISION + 0.5, BODY_SCENT_RANGE + 0.5);
+  input = sense(w, c).input;
+  assert.ok(input["Odor de cadáver F"] > 0);
+  assert.equal(input["Cadáver C"], 0);
+  w.tick = Math.round(BODY_LIFETIME / DT) / 2;
+  const aged = sense(w, c).input["Odor de cadáver F"];
+  assert.ok(aged > 0 && aged < input["Odor de cadáver F"]);
+  body.x = 12.5;
+  w.tick = Math.round(BODY_LIFETIME / DT);
+  input = sense(w, c).input;
+  assert.equal(input["Odor de cadáver F"], 0);
+  assert.equal(input["Cadáver C"], 0);
+});
+
+test("Migração v2 mantém pesos antigos e não passa a reagir a cadáveres", () => {
+  const legacy = { version: 2, loci: Array(652).fill(0) };
+  // Layout v2: 14 linhas de 38 loci, depois 8 linhas de 15 loci.
+  Object.assign(legacy.loci, { 0: 0.25, 1: 0.5, 532: 0.15, 533: -0.5, 547: 0.2, 637: -1 });
+  const migrated = migrateGenome(legacy);
+  const value = (id) => migrated.loci[LOCI.findIndex((locus) => locus.id === id)];
+  assert.equal(value("input:hunger>hidden:h1"), 0.5);
+  assert.equal(value("hidden:h1>output:turn"), -0.5);
+  assert.equal(value("bias>output:defecate"), -1);
+  assert.equal(value("input:vision-body-front>hidden:h1"), 0);
+  assert.equal(value("hidden:h17>output:turn"), 0);
+  const input = { Fome: 0.5 };
+  const without = decide(input, legacy);
+  assert.equal(without.turn, Math.tanh(0.15 - 0.5 * Math.tanh(0.5)));
+  assert.equal(without.speed, 0.2);
+  assert.ok(without.actions.some(({ name }) => name === "Fazer cocô"));
+  const withBody = decide({ ...input, "Cadáver C": 1, "Odor de cadáver E": 1 }, migrated);
+  assert.deepEqual(withBody.out.map(({ value }) => value), without.out.map(({ value }) => value));
 });

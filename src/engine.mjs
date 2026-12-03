@@ -134,14 +134,20 @@ function ray(w, c, offset, foodNearby, creaturesNearby) {
   return { end, found };
 }
 const CELL_SIZE = 4;
+const spatialKey = (p) => Math.floor(p.x / CELL_SIZE) + "," + Math.floor(p.y / CELL_SIZE);
+function addToCell(cells, item, key = spatialKey(item)) {
+  const bucket = cells.get(key);
+  if (bucket) bucket.push(item);
+  else cells.set(key, [item]);
+}
+function removeFromCell(cells, item, key = spatialKey(item)) {
+  const bucket = cells.get(key);
+  bucket.splice(bucket.indexOf(item), 1);
+  if (!bucket.length) cells.delete(key);
+}
 function spatialIndex(items) {
   const cells = new Map();
-  for (const item of items) {
-    const key = Math.floor(item.x / CELL_SIZE) + "," + Math.floor(item.y / CELL_SIZE);
-    const bucket = cells.get(key);
-    if (bucket) bucket.push(item);
-    else cells.set(key, [item]);
-  }
+  for (const item of items) addToCell(cells, item);
   return cells;
 }
 function around(cells, p, radius) {
@@ -158,9 +164,24 @@ export const WASTE_RANGE = 3.5;
 export const WASTE_DAMAGE_RANGE = 0.85;
 export const WASTE_DAMAGE = 0.055;
 export const BOWEL_MIN = 0.24;
+export const BODY_LIFETIME = 30;
+export const BODY_DAMAGE_RANGE = 1.3;
+export const BODY_DAMAGE = 0.07;
 
 export function wasteFreshness(w, deposit) {
   return clamp(1 - (w.tick - deposit.tick) * DT / WASTE_LIFETIME);
+}
+export function bodyFreshness(w, body) {
+  return clamp(1 - (w.tick - body.tick) * DT / BODY_LIFETIME);
+}
+function bodyExposure(w, c, bodies) {
+  let total = 0;
+  for (const body of bodies) {
+    if (body.tick >= w.tick) continue;
+    total += bodyFreshness(w, body) * Math.max(0, 1 - dist(c, body) / BODY_DAMAGE_RANGE);
+    if (total >= 1) return 1;
+  }
+  return total;
 }
 function wasteAt(w, point, deposits, range, ownId = null) {
   let total = 0;
@@ -236,7 +257,9 @@ const BOWEL_DURATION = ticks(1);
 const BOWEL_RELIEF = 0.72;
 const DIGESTION = 0.52;
 const DRIVE_GROWTH = 1 / 24;
-export const MATE_COST = Object.freeze({ hunger: 0.16, thirst: 0.17, sleep: 0.12, recovery: 30 });
+const DRIVE_NEUTRAL_HEALTH = 0.8;
+export const MATE_HUNGER_LIMIT = 0.4;
+export const MATE_COST = Object.freeze({ hunger: 0.32, thirst: 0.17, sleep: 0.12, recovery: 30 });
 const COOLDOWN = ticks(MATE_COST.recovery);
 const PARTNER_RANGE = 3.25;
 const MATE_REACH = 1.35;
@@ -263,9 +286,19 @@ export function recoverySeconds(w, c) {
   return Number.isFinite(c.fertileAt) ? clamp((c.fertileAt - tick) * DT, 0, MATE_COST.recovery) : 0;
 }
 
+export function reproductiveBlocker(w, c) {
+  const lifeStage = stage(c);
+  if (lifeStage === "Morto") return "death";
+  if (lifeStage !== "Adulto") return "juvenile";
+  if (c.activity) return "activity";
+  if (w.tick < c.fertileAt) return "recovery";
+  if (c.health < 0.78) return "health";
+  if (c.hunger >= MATE_HUNGER_LIMIT) return "hunger";
+  if (c.thirst >= CRITICAL || c.sleep >= CRITICAL) return "needs";
+  return null;
+}
 export function reproductiveReady(w, c) {
-  return stage(c) === "Adulto" && c.health >= 0.78 && w.tick >= c.fertileAt &&
-    !c.activity && c.hunger < CRITICAL && c.thirst < CRITICAL && c.sleep < CRITICAL;
+  return reproductiveBlocker(w, c) === null;
 }
 
 function intersectsTile(a, dx, dy, x, y) {
@@ -366,6 +399,7 @@ export function createWorld(data, scenario = "vale", { seed = 42, mutationRate =
     events: [],
     trails: new Map(),
     waste: [],
+    bodies: [],
   };
   if (scenario === "vale") {
     const starts = [
@@ -425,18 +459,25 @@ export function createWorld(data, scenario = "vale", { seed = 42, mutationRate =
 function updateNeeds(w, c) {
   c.age = (w.tick - c.birthTick) * DT;
   for (const { key, growth } of NEEDS) c[key] = clamp(c[key] + growth * DT);
-  if (stage(c) === "Adulto" && !recoverySeconds(w, c))
-    c.reproductiveDrive = clamp(c.reproductiveDrive + DRIVE_GROWTH * DT);
+  if (stage(c) === "Adulto" && !recoverySeconds(w, c)) {
+    const healthFactor = (c.health - DRIVE_NEUTRAL_HEALTH) / (1 - DRIVE_NEUTRAL_HEALTH);
+    c.reproductiveDrive = clamp(c.reproductiveDrive + DRIVE_GROWTH * healthFactor * DT);
+  }
 }
-function updateHealth(w, c, wasteNearby) {
+function updateHealth(w, c, wasteNearby, bodiesNearby) {
   if (c.age >= c.lifespan) {
     c.damageCause = "Velhice";
     return c.damageCause;
   }
   const exposure = wasteAt(w, c, wasteNearby, WASTE_DAMAGE_RANGE, c.id);
   let largest = exposure * WASTE_DAMAGE;
-  let damage = largest;
+  const bodyDamage = bodyExposure(w, c, bodiesNearby) * BODY_DAMAGE;
+  let damage = largest + bodyDamage;
   let cause = largest ? "Exposição a resíduos" : null;
+  if (bodyDamage > largest) {
+    largest = bodyDamage;
+    cause = "Exposição a corpos";
+  }
   for (const { key, damage: rate, cause: name } of NEEDS) {
     const loss = rate * (Math.max(0, c[key] - CRITICAL) / (1 - CRITICAL)) ** 2;
     damage += loss;
@@ -471,10 +512,12 @@ function die(w, { c, sensors, brain }, cause, report) {
   c.speed = 0;
   c.death = { type: "death", tick: w.tick, id: c.id, cause, age: c.age, generation: c.generation };
   w.events.push(c.death);
+  w.bodies.push({ x: c.x, y: c.y, angle: c.angle, tick: w.tick });
 }
 
 function advanceEnvironment(w) {
   w.waste = w.waste.filter((deposit) => wasteFreshness(w, deposit) > 0);
+  w.bodies = w.bodies.filter((body) => bodyFreshness(w, body) > 0);
   for (const f of w.food) {
     if (!f.ready && w.tick >= f.regrow) {
       f.ready = true;
@@ -499,16 +542,64 @@ function choices(w, c, brain) {
   return brain.actions.filter((n) => permitted[n.name])
     .sort((a, b) => b.value - a.value).map((n) => n.name);
 }
-function move(w, c, brain) {
+const BODY_DIAMETER = 2 * RADIUS;
+const POSITION_EPSILON = 1e-10;
+function travelBeforeContact(c, neighbors, angle, length) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  for (const other of neighbors) {
+    const x = c.x - other.x;
+    const y = c.y - other.y;
+    const projected = x * dx + y * dy;
+    if (projected >= -POSITION_EPSILON) continue;
+    const clearance = x * x + y * y - BODY_DIAMETER ** 2;
+    // A creature already touching or overlapping can only travel away or tangent.
+    if (clearance <= POSITION_EPSILON) return 0;
+    const discriminant = projected * projected - clearance;
+    if (discriminant > 0) length = Math.min(length, -projected - Math.sqrt(discriminant));
+  }
+  return length;
+}
+function move(w, c, brain, cells) {
   const old = { x: c.x, y: c.y };
   c.angle += brain.turn * 2.75 * DT;
-  const dest = point(c, c.angle, brain.speed * 1.8 * DT);
+  const requested = brain.speed * 1.8 * DT;
+  const reach = BODY_DIAMETER + requested;
+  const neighbors = around(cells, c, reach).filter((other) =>
+    other !== c && (other.x - c.x) ** 2 + (other.y - c.y) ** 2 <= reach ** 2);
+  let length = travelBeforeContact(c, neighbors, c.angle, requested);
+  const straight = point(c, c.angle, length);
+  let dest = straight;
+  const limited = length < requested - POSITION_EPSILON;
+  if (limited) {
+    let score = clearPath(w, c, straight) ? length * 1.15 : 0;
+    const side = brain.turn < 0 || (brain.turn === 0 && w.tick % 2 === 0) ? -1 : 1;
+    for (const offset of [Math.PI / 6, Math.PI / 3, Math.PI / 2]) {
+      for (const sign of [side, -side]) {
+        const angle = c.angle + offset * sign;
+        const travel = travelBeforeContact(c, neighbors, angle, requested);
+        const value = travel * (Math.cos(offset) + 0.15);
+        if (value <= score + POSITION_EPSILON) continue;
+        const alternative = point(c, angle, travel);
+        if (!clearPath(w, c, alternative)) continue;
+        dest = alternative;
+        score = value;
+      }
+    }
+    if (score === 0) return outcome("Continuar", "Outra criatura no caminho", false);
+  }
   if (!fits(w, dest.x, dest.y)) {
     c.angle += 1.25;
     return outcome("Continuar", "Passagem bloqueada", false);
   }
+  const oldCell = spatialKey(c);
   c.x = dest.x;
   c.y = dest.y;
+  const newCell = spatialKey(c);
+  if (newCell !== oldCell) {
+    removeFromCell(cells, c, oldCell);
+    addToCell(cells, c, newCell);
+  }
   c.speed = dist(old, c) / DT;
   if (index(w, old.x, old.y) !== index(w, c.x, c.y) || (c.speed > 0 && w.tick === 1))
     deposit(w, c);
@@ -543,10 +634,11 @@ function advanceSolo(w, c) {
       releaseFood(c);
       return finishActivity(c, "Alimentação interrompida", false);
     }
-    const portion = a.elapsed === a.duration ? f.portion : Math.min(f.portion, a.serving / a.duration);
+    const remaining = a.serving * (1 - a.elapsed / a.duration);
+    const portion = f.portion - remaining;
     c.hunger = clamp(c.hunger - portion * 0.55);
     c.bowel = clamp(c.bowel + portion * DIGESTION);
-    f.portion -= portion;
+    f.portion = remaining;
     if (a.elapsed >= a.duration) {
       releaseFood(c);
       f.ready = false;
@@ -574,7 +666,7 @@ function advanceSolo(w, c) {
   return reportActivity(c, "active");
 }
 
-function birthSpot(w, a, b, newborns) {
+function birthSpot(w, a, b, cells) {
   const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   const direction = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2;
   for (const radius of [0, 0.75, 1.15, 1.55]) {
@@ -582,12 +674,11 @@ function birthSpot(w, a, b, newborns) {
     for (let i = 0; i < directions; i++) {
       const p = point(center, direction + i * TAU / directions, radius);
       if (fits(w, p.x, p.y) && clearPath(w, a, p) &&
-          w.creatures.every((other) => dist(p, other) >= 2 * RADIUS) &&
-          newborns.every((other) => dist(p, other) >= 2 * RADIUS)) return p;
+          around(cells, p, BODY_DIAMETER).every((other) => dist(p, other) >= BODY_DIAMETER)) return p;
     }
   }
 }
-function advancePair(w, a, b, reports, newborns) {
+function advancePair(w, a, b, reports, newborns, cells) {
   if (!b || b.activity?.kind !== "Acasalar" || b.activity.partner !== a.id) {
     reports.set(a.id, finishActivity(a, "Acasalamento interrompido", false));
     return;
@@ -600,13 +691,17 @@ function advancePair(w, a, b, reports, newborns) {
     finish("Acasalamento interrompido", false);
     return;
   }
+  if (a.hunger >= MATE_HUNGER_LIMIT || b.hunger >= MATE_HUNGER_LIMIT) {
+    finish("Acasalamento interrompido por fome", false);
+    return;
+  }
   a.activity.elapsed++;
   b.activity.elapsed++;
   if (a.activity.elapsed < MATE_DURATION) {
     for (const parent of [a, b]) reports.set(parent.id, reportActivity(parent, "active"));
     return;
   }
-  const spot = birthSpot(w, a, b, newborns);
+  const spot = birthSpot(w, a, b, cells);
   if (!spot) {
     finish("Sem lugar para o filhote", false);
     return;
@@ -615,6 +710,7 @@ function advancePair(w, a, b, reports, newborns) {
   const genome = inheritGenome(parents[0].genome, parents[1].genome, w.genetics, w.mutationRate);
   const child = creature(w, spot.x, spot.y, random(w.genetics) * TAU, genome, parents);
   newborns.push(child);
+  addToCell(cells, child);
   for (const parent of parents) {
     for (const key of ["hunger", "thirst", "sleep"]) parent[key] = clamp(parent[key] + MATE_COST[key]);
     parent.reproductiveDrive = 0;
@@ -631,16 +727,15 @@ function sleepDuration(c) {
 }
 
 const rankPairs = (a, b) => a.distance - b.distance || a.first - b.first || a.second - b.second;
-function pairCandidates(w, frames) {
-  const candidates = frames.filter((f) => reproductiveReady(w, f.c) && f.choices[0] === "Acasalar");
+function pairCandidates(w, frames, cells) {
+  const candidates = new Set(frames.filter((f) => reproductiveReady(w, f.c) && f.choices[0] === "Acasalar").map(({ c }) => c));
   const pairs = [];
-  for (let i = 0; i < candidates.length; i++) {
-    const a = candidates[i].c;
-    for (let j = i + 1; j < candidates.length; j++) {
-      const b = candidates[j].c;
+  for (const a of candidates) {
+    for (const b of around(cells, a, MATE_REACH)) {
+      if (b.id <= a.id || !candidates.has(b)) continue;
       const distance = dist(a, b);
       if (distance <= MATE_REACH && clearPath(w, a, b))
-        pairs.push({ a, b, distance, first: Math.min(a.id, b.id), second: Math.max(a.id, b.id) });
+        pairs.push({ a, b, distance, first: a.id, second: b.id });
     }
   }
   return pairs.sort(rankPairs);
@@ -669,13 +764,15 @@ export function step(w) {
   const creatureCells = spatialIndex(ordered);
   const foodCells = spatialIndex(w.food.filter((f) => f.ready));
   const wasteCells = spatialIndex(w.waste);
+  const bodyCells = spatialIndex(w.bodies);
   const frames = ordered.map((c) => {
     const foodNearby = around(foodCells, c, SMELL + 1);
     const nearby = around(creatureCells, c, HEARING);
     const wasteNearby = around(wasteCells, c, WASTE_RANGE + 1);
+    const bodiesNearby = around(bodyCells, c, BODY_DAMAGE_RANGE);
     const sensors = sense(w, c, foodNearby, nearby, wasteNearby);
     const brain = decide(sensors.input, c.genome);
-    return { c, sensors, brain, foodNearby, wasteNearby, choices: choices(w, c, brain) };
+    return { c, sensors, brain, foodNearby, wasteNearby, bodiesNearby, choices: choices(w, c, brain) };
   });
   const reports = new Map();
   for (const { c } of frames) {
@@ -685,9 +782,10 @@ export function step(w) {
     }
   }
   const survivors = frames.filter((frame) => {
-    const cause = updateHealth(w, frame.c, frame.wasteNearby);
+    const cause = updateHealth(w, frame.c, frame.wasteNearby, frame.bodiesNearby);
     if (!cause) return true;
     die(w, frame, cause, reports.get(frame.c.id));
+    removeFromCell(creatureCells, frame.c);
     return false;
   });
   w.creatures = survivors.map((frame) => frame.c);
@@ -696,11 +794,11 @@ export function step(w) {
     if (c.activity?.kind === "Fazer cocô") reports.set(c.id, advanceSolo(w, c));
   }
   const byId = new Map(w.creatures.map((c) => [c.id, c]));
-  const pairs = pairCandidates(w, survivors.filter(({ c }) => !reports.has(c.id)));
+  const pairs = pairCandidates(w, survivors.filter(({ c }) => !reports.has(c.id)), creatureCells);
   const newborns = [];
   for (const { c } of survivors) {
     if (c.activity?.kind === "Acasalar" && !reports.has(c.id))
-      advancePair(w, c, byId.get(c.activity.partner), reports, newborns);
+      advancePair(w, c, byId.get(c.activity.partner), reports, newborns, creatureCells);
   }
   for (const { a, b } of pairs) {
     if (reports.has(a.id) || reports.has(b.id)) continue;
@@ -708,14 +806,15 @@ export function step(w) {
     reports.set(b.id, startActivity(b, "Acasalar", MATE_DURATION, { partner: a.id }));
   }
   beginEating(survivors, reports);
-  for (const { c, sensors, brain, choices: allowed } of survivors) {
+  // Reverse movement priority each tick while keeping sensing and pairing order stable.
+  for (const { c, sensors, brain, choices: allowed } of w.tick % 2 ? survivors : survivors.reverse()) {
     let report = reports.get(c.id);
     if (!report) {
       const action = allowed.find((name) => name !== "Acasalar" && name !== "Comer");
       if (action === "Beber") report = startActivity(c, action, DRINK_DURATION);
       else if (action === "Descansar") report = startActivity(c, action, sleepDuration(c));
       else if (action === "Fazer cocô") report = startActivity(c, action, BOWEL_DURATION);
-      else report = move(w, c, brain);
+      else report = move(w, c, brain, creatureCells);
     }
     c.last = { sensors, brain, proposal: brain.winner, ...report, tick: w.tick };
   }

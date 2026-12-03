@@ -1,4 +1,4 @@
-import { createWorld, stage, step, SCENARIOS, DT, MATE_COST, recoverySeconds, reproductiveReady } from "./engine.mjs";
+import { createWorld, stage, step, SCENARIOS, DT, MATE_COST, MATE_HUNGER_LIMIT, recoverySeconds, reproductiveBlocker } from "./engine.mjs";
 import { WorldView, drawCreature } from "./render.mjs";
 import { NetworkView } from "./network-view.mjs";
 import { GeneticsView } from "./genetics-view.mjs";
@@ -38,6 +38,7 @@ const engineLabels = {
   "Necessidade intestinal": "Bowel pressure",
   "Pressão intestinal": "Bowel pressure",
   "Exposição a resíduos": "Waste exposure",
+  "Exposição a corpos": "Body exposure",
   "Impulso reprodutivo": "Reproductive drive",
   "Recuperação reprodutiva": "Mating recovery",
   "Fazer cocô": "Poop",
@@ -74,6 +75,7 @@ const engineLabels = {
   "Descanso concluído": "Finished resting",
   "Filhote nasceu": "One offspring born",
   "Acasalamento interrompido": "Mating interrupted",
+  "Acasalamento interrompido por fome": "Mating interrupted by hunger",
   "Sem lugar para o filhote": "No safe space for offspring",
   Comendo: "Eating",
   Bebendo: "Drinking",
@@ -82,6 +84,16 @@ const engineLabels = {
   "Em movimento": "Moving",
   Parado: "Stationary",
   "Passagem bloqueada": "Path blocked",
+  "Outra criatura no caminho": "Blocked by another creature",
+};
+const reproductionStatus = {
+  death: "Deceased",
+  juvenile: "Juvenile",
+  activity: "Busy",
+  recovery: "Recovering",
+  health: "Health below 78%",
+  hunger: `Hunger at or above ${Math.round(MATE_HUNGER_LIMIT * 100)}%`,
+  needs: "Critical thirst or sleepiness",
 };
 const sensorLabels = {
   Odor: ["Food scent", "Food scent"],
@@ -129,7 +141,7 @@ let w,
   displayedTick = -1;
 const view = new WorldView($("#world"));
 const statsDialog = $("#world-stats");
-const statsView = new WorldStatsView(statsDialog);
+const statsView = new WorldStatsView(statsDialog, engineLabel);
 const scenarioSelect = $("#scenario"),
   individual = $("#individual"),
   details = $("#details"),
@@ -280,7 +292,7 @@ function drawDetails() {
       metric("Bowel pressure", "bowel", c.bowel, "#a47459") +
       "<h3>Reproduction</h3>" +
       rows([
-        ["Readiness", reproductiveReady(w, c) ? "Ready" : "Unavailable"],
+        ["Readiness", reproductionStatus[reproductiveBlocker(w, c)] ?? "Ready"],
         ["Drive", Math.round(c.reproductiveDrive * 100) + "%"],
         ["Recovery remaining", seconds(recoverySeconds(w, c))],
         ...(frame.activity?.partner !== undefined ? [["Partner", specimen(frame.activity.partner)]] : []),

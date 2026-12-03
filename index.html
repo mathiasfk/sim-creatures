@@ -126,23 +126,25 @@
       </section>
     </dialog>
     <dialog class="world-stats" id="world-stats" aria-labelledby="stats-title">
-      <header class="stats-header">
-        <h2 id="stats-title">World statistics</h2>
-        <div class="stats-actions">
-          <button type="button" id="stats-toggle"></button>
-          <button type="button" id="stats-advance" aria-label="Advance one step" title="Advance one step">
-            <span data-icon="step"></span><span class="stats-control-label">Step</span>
-          </button>
-          <form method="dialog">
-            <button id="close-stats" data-icon="close" aria-label="Close world statistics" title="Close world statistics" autofocus></button>
-          </form>
-        </div>
-      </header>
-      <div class="stats-body">
+      <div class="stats-toolbar">
+        <header class="stats-header">
+          <h2 id="stats-title">World statistics</h2>
+          <div class="stats-actions">
+            <button type="button" id="stats-toggle"></button>
+            <button type="button" id="stats-advance" aria-label="Advance one step" title="Advance one step">
+              <span data-icon="step"></span><span class="stats-control-label">Step</span>
+            </button>
+            <form method="dialog">
+              <button id="close-stats" data-icon="close" aria-label="Close world statistics" title="Close world statistics" autofocus></button>
+            </form>
+          </div>
+        </header>
         <div class="stats-time">
           <label for="stats-time">Simulated time</label><output id="stats-time-value" for="stats-time" aria-live="off"></output>
           <input id="stats-time" type="range" min="0" max="0" value="0" />
         </div>
+      </div>
+      <div class="stats-body">
         <p class="stats-note" id="stats-compressed" hidden>Older readings are summarized.</p>
         <div id="stats-charts"></div>
       </div>

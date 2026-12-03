@@ -30,7 +30,7 @@ Drag to pan. Use the mouse wheel or the **+** and **−** buttons to zoom. **Fit
 
 Click a creature on the map or choose one in **Inspector**. **Follow creature** centers the camera on the current selection. If that creature dies, the camera stops following and the inspector retains its final state. **Play**, **Pause**, and **Step** are also available inside the inspector.
 
-- **Status** groups health and the life cycle, the four needs, reproduction, and the last decision. It shows the most severe source of damage observed in the step, the network's proposal, the action that took place, and progress for timed activities.
+- **Status** groups health and the life cycle, the four needs, reproduction, and the last decision. It shows the most severe source of damage observed in the step, the reason a creature cannot mate, the network's proposal, the action taken, and progress for timed activities.
 - **Sensors** shows the inputs used in that decision, including intestinal pressure, reproductive readiness and drive, mating recovery, and directional waste scent. **Creature sensors** draws the selected creature's hearing range, vision rays, and scent probes.
 - **Network** opens on the complete graph of 59 nodes and 630 connections. Hover, focus, or tap a node to read its label and activation. **All** shows every connection. Choose a node in the graph or in **Connections** to highlight its links, and use **Clear** to restore the overview. Width represents absolute weight, color represents its sign, and glow follows contribution or activation magnitude. **Full graph** adds all labels. Use **+** to zoom, scroll or use arrow keys to move around the enlarged graph, and choose **Fit graph** to see the whole circuit again.
 - **Numerical details** shows the selected node's signed weights, contributions, bias, sum, and activation. **What if one input were zero?** compares the outputs and commands from the same recorded decision with one sensor set to zero. It leaves the world state as recorded.
@@ -50,19 +50,25 @@ Open **World statistics** from the toolbar. The population chart changes at birt
 | Water at the Shore | The center ray detects water before Amora reaches the shore. Drinking starts at step 27, reaches 50% at 45, and finishes at 63. |
 | Time to Rest | Amora starts at 96% sleepiness. Rest starts at step 1 and finishes at 130, when sleepiness reaches 18%. Amora moves again on step 131. |
 | Following a Scent Trail | Amora follows Anil's trail while he is beyond sight and hearing range. At step 75 she is at approximately (17.83, 8.53), within 0.03 tiles of the trail's center line. |
-| Two Parents | Two adults begin mating at step 1, reach 50% at 37, and have one juvenile at 73. The juvenile first acts at step 74. |
-| Social Trail · High Drive | Amora starts at (12.50, 9.80) and approaches a trail at y = 8.50, reaching (17.40, 8.52) after three seconds. |
+| Two Parents | Two well-fed adults start mating at step 1, reach 50% at 37, and produce one juvenile at 73. The juvenile first acts at step 74. |
+| Social Trail · High Drive | Amora starts at (12.50, 9.80) with high drive. She approaches a trail at y = 8.50, reaching (17.40, 8.52) after three seconds. |
 | Social Trail · Recovery | With the same genome, initial pose, and trail, Amora starts in mating recovery and moves away, reaching (13.09, 14.64) after three seconds. |
 
 ## Simulation rules
 
-`data/world.json` defines the 44 × 30 map. Circular bodies cross grass and dirt, and can drink at the edge of water. The engine samples all creatures before applying that step's activities or movement. The network proposes an action, and the engine checks reach, availability, and any ongoing activity. For contested fruit, the nearest claimant wins, with lower IDs breaking ties. Eating takes two seconds, drinking takes one and a half, and sleeping lasts three to twelve seconds. An interrupted meal leaves the uneaten portion available. A fully consumed fruit takes 24 seconds to regrow.
+`data/world.json` defines the 44 × 30 map. Circular bodies cross grass and dirt, and can drink at the edge of water. The engine samples all creatures before applying that step's activities or movement. Living creatures keep at least 0.92 tiles between their centers where possible. Movement checks nearby live bodies, including newborns, and can shorten the proposed step or shift sideways on walkable ground. Creatures that start overlapped can move sideways or apart. Movement priority reverses each step. The network proposes an action, and the engine checks reach, availability, and any ongoing activity. For contested fruit, the nearest claimant wins, with lower IDs breaking ties. Eating takes two seconds, drinking takes one and a half, and sleeping lasts three to twelve seconds. An interrupted meal leaves the uneaten portion available. A fully consumed fruit takes 24 seconds to regrow.
 
 Hunger, thirst, sleepiness, intestinal pressure, and health stay on a 0–1 scale. Pressure rises by 0.0022 per simulated second and by 0.52 per whole portion digested. Needs above 72% drain health quadratically. Health slowly recovers when all needs are at or below 40% and the creature is clear of damaging exposure. A creature dies when it reaches its genetic lifespan or runs out of health. The death record gives old age or the biggest source of damage in the final step.
 
+Each death leaves a skeleton that fades over 30 simulated seconds. Starting on the following step, living creatures within 1.3 tiles take damage that falls linearly with both distance and time. Overlapping bodies share a cap of seven health points per second. Body exposure is tracked alongside waste exposure and other damage sources in the Inspector.
+
 **Poop** is one of the neural network's action outputs. A creature can commit to the one-second action at or above 24% pressure. Completing it relieves up to 72 points of pressure and leaves one deposit. An interruption gives neither relief nor a deposit. The deposit persists if its owner dies. Its intensity falls with distance and over 30 simulated seconds. Left, front, and right waste sensors sample within 3.5 tiles of each probe. Damage affects other creatures within 0.85 tiles of the deposit and is capped at 5.5 health points per second across overlapping deposits. Deposits enter the sensory and damage calculations on the following step.
 
-Creatures become adults at 15% of their genetic lifespan. To mate, two healthy and ready adults must both choose the action within 1.35 tiles and have a clear route between them. Nearer pairs take priority, with IDs breaking ties. Mating takes three seconds and requires a nearby land position with room for the offspring. A successful birth costs each parent 16 points of hunger, 17 of thirst, and 12 of sleepiness, and starts a 30-second recovery. The network receives readiness, partner proximity, reproductive drive, and the fraction of recovery time remaining. Drive grows gradually in adults outside of recovery, and a successful mating resets it. Genes can combine these states with trail, vision, and hearing inputs to change steering. Steering near partners and waste comes from the network's outputs.
+Creatures become adults at 15% of their genetic lifespan. To start mating, both adults need hunger below 40%, at least 78% health, and thirst and sleepiness below 72%. They must be free of activities and recovery, choose mating, and share a clear route within 1.35 tiles. Nearer pairs take priority, with IDs breaking ties. Mating takes three seconds. Both parents must keep hunger below 40% and health at or above 70% through birth, and the offspring needs a nearby spot on land with enough space.
+
+Each successful birth raises both parents' hunger by 32 percentage points, thirst by 17, and sleepiness by 12, and starts a 30-second recovery. Even a parent with zero hunger at birth reaches at least 41.6% hunger by the end of recovery unless it eats during that time.
+
+The network receives readiness, partner proximity, reproductive drive, and the fraction of recovery time remaining. Outside recovery, adult drive rises at up to 4.17 percentage points per simulated second at full health. The rate falls linearly with health, reaching zero at 80% and becoming negative below that. A successful birth resets drive. Genes can combine these states with trail, vision, and hearing inputs to change steering.
 
 The version 2 genome stores 652 loci in a dense 37-to-14-to-8 network, with one locus for every weight and bias. The hidden layer uses tanh and the output layer is linear. A version 1 genome is migrated by stable source and destination IDs. New loci are zero, and the new action becomes eligible when its output row has a nonzero locus. Existing output values, decisions, colors, and lifespan are preserved. Skin color, iris color, and the four-to-eight-minute lifespan still come from the projection over the original locus set. Founders vary across the expanded genome. Offspring inherit each locus from either parent with equal probability. Mutation defaults to 1% per locus with offsets up to ±0.09. Terrain and scenario setup use a separate random stream from inheritance.
 
@@ -86,7 +92,21 @@ Run the matched-seed experiment with Node.js.
 node scripts/calibrate.mjs 600 42 17 73
 ```
 
-Each trial uses the same terrain, founder genomes, starting positions, needs, and initial fruit as its paired control. The control keeps recombination and changes the mutation rate to zero. The trials span ten simulated minutes.
+Each trial uses the same terrain, founder genomes, starting positions, needs, and initial fruit as its paired control. The control keeps recombination and changes the mutation rate to zero.
+
+With the current rules and the default 1% mutation rate, all three populations survived 10 simulated minutes.
+
+| Seed | Births | Alive at 10 min | Peak population | Deaths from body exposure |
+| --- | ---: | ---: | ---: | ---: |
+| 42 | 95 | 38 | 42 | 8 |
+| 17 | 115 | 47 | 49 | 6 |
+| 73 | 154 | 76 | 76 | 4 |
+
+Seed 73 reached its peak at the end of the run. These runs measure the population over a fixed window. Long-term equilibrium remains undetermined.
+
+### Historical mutation comparison
+
+The ten-minute runs below used the earlier rules, before the stricter hunger limit, body separation, and exposure to bodies were added.
 
 | Seed | Mutation | Births | Waste deposits | Matured offspring | Max generation | Alive at end / peak | Deaths by cause¹ | Mean age at death | Engine steps/s | p95 near peak |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
@@ -103,13 +123,13 @@ All six populations had births and waste deposits, and all survived to the end o
 
 The engine was timed in Node.js 22.23.2 on arm64. The 95th percentile for engine steps at or above 90% of each run's peak population was at most 23.22 ms. A separate local Chrome run with the network open and 12 founders averaged 23.8 simulated steps/s. Browser rendering cost at larger populations was outside the engine measurement.
 
-### Matched survival cohorts
+### Historical matched survival cohorts
 
 ```sh
 node scripts/calibrate.mjs --cohorts 42 17 73
 ```
 
-For each seed, the 12 founder genomes and the first 12 genomes born in generation 2 or later were placed into separate copies of the same map. Both groups started at age 72 seconds with matched positions, orientation, needs, and resources. Reproduction was disabled in both copies during the 120-second assay. Each group's 36 placements reuse its 12 genomes across three rotations of starting positions.
+This assay also used the earlier rules. For each seed, the 12 founder genomes and the first 12 genomes born in generation 2 or later were placed into separate copies of the same map. Both groups started at age 72 seconds with matched positions, orientation, needs, and resources. Reproduction was disabled in both copies during the 120-second assay. Each group's 36 placements reuse its 12 genomes across three rotations of starting positions.
 
 | Seed | Founder survivors / 36 | Descendant survivors / 36 | Mean time among founder deaths | Mean time among descendant deaths |
 | --- | ---: | ---: | ---: | ---: |
@@ -127,4 +147,4 @@ With Node.js 18 or later, run the test suite from the repository root.
 node --test tests/*.test.mjs
 ```
 
-The tests cover the guided scenarios, dense network calculations, stable genome migration, timed activities, fruit claims and regrowth, observed damage, waste duration and capped exposure, bilateral reproduction and recovery, contrasting trajectories, deterministic inheritance and life events, and the statistics history.
+The tests cover the guided scenarios, dense network calculations, stable genome migration, timed activities, fruit claims and regrowth, bounded exposure to waste and bodies, hunger limits for mating and birth, health-dependent drive, bilateral reproduction and recovery, body separation, deterministic inheritance and life events, and the statistics history.

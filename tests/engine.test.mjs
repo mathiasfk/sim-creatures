@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   BOWEL_MIN,
+  BODY_DAMAGE,
+  BODY_DAMAGE_RANGE,
+  BODY_LIFETIME,
+  bodyFreshness,
   createWorld,
   decide,
   dist,
@@ -10,7 +14,10 @@ import {
   fits,
   HEARING,
   MATE_COST,
+  MATE_HUNGER_LIMIT,
   recoverySeconds,
+  reproductiveBlocker,
+  reproductiveReady,
   RADIUS,
   sense,
   stage,
@@ -271,6 +278,39 @@ test("Acasalar requer intenção mútua e desempata três candidatos por ID", ()
   assert.equal(c.activity, null);
 });
 
+test("Os dois adultos precisam estar abaixo do limite de fome para começar", () => {
+  const w = createWorld(data, "reproduction");
+  const [a, b] = w.creatures;
+  a.hunger = MATE_HUNGER_LIMIT;
+  assert.equal(reproductiveBlocker(w, a), "hunger");
+  assert.ok(reproductiveReady(w, b));
+  step(w);
+  assert.equal(a.last.sensors.input["Prontidão reprodutiva"], 0);
+  assert.equal(b.last.sensors.input["Prontidão reprodutiva"], 1);
+  assert.equal(b.last.sensors.input["Proximidade de parceiro"], 0);
+  assert.ok(w.creatures.every((c) => c.activity === null));
+});
+
+test("Um genitor que atinge o limite de fome no último passo impede o parto sem pagar custos", () => {
+  const w = createWorld(data, "reproduction");
+  const [a, b] = w.creatures;
+  run(w, 72);
+  assert.equal(a.activity.kind, "Acasalar");
+  assert.equal(b.activity.kind, "Acasalar");
+  b.hunger = MATE_HUNGER_LIMIT - 0.0032 * DT / 2;
+  const before = a.hunger;
+  step(w);
+  assert.ok(b.hunger >= MATE_HUNGER_LIMIT);
+  for (const parent of [a, b]) {
+    assert.equal(parent.last.result, "Acasalamento interrompido por fome");
+    assert.equal(parent.last.activity.status, "interrupted");
+    assert.equal(parent.fertileAt, 0);
+  }
+  assert.ok(Math.abs(a.hunger - before - 0.0032 * DT) < 1e-12);
+  assert.equal(w.nextId, 2);
+  assert.equal(w.events.filter((event) => event.type === "birth").length, 0);
+});
+
 test("A rota entre os parceiros respeita o raio do corpo na quina da água", () => {
   const w = createWorld(data, "reproduction");
   w.map = ["ggggg", "ggggg", "gg~gg", "ggggg", "ggggg"];
@@ -419,12 +459,135 @@ test("O esquema v2 mapeia um genoma v1 por locus, preserva o fenótipo e neutral
 });
 
 const stillGenome = { version: GENOME_VERSION, loci: LOCI.map(({ id }) => Number(id === "bias>output:continue")) };
+const movingGenome = { version: GENOME_VERSION, loci: LOCI.map(({ id }) => Number(
+  id === "bias>output:continue" || id === "bias>output:speed",
+)) };
+const eatGenome = { ...stillGenome, loci: LOCI.map(({ id }, i) =>
+  id === "bias>output:eat" ? 2 : stillGenome.loci[i]) };
+const mateGenome = { ...stillGenome, loci: LOCI.map(({ id }, i) =>
+  id === "bias>output:mate" ? 2 : stillGenome.loci[i]) };
 function urgentCreature() {
   const w = createWorld(data, "rest");
   const [c] = w.creatures;
   Object.assign(c, { x: 12.5, y: 9.5, bowel: 1, sleep: 0.16 });
   return { w, c };
 }
+
+test("Uma refeição interrompida deixa a porção restante para outra criatura", () => {
+  const w = createWorld(data, "food");
+  run(w, 96);
+  const [a] = w.creatures;
+  const [fruit] = w.food;
+  const portion = fruit.portion;
+  const b = { ...a, id: w.nextId++, x: fruit.x, y: fruit.y, genome: eatGenome, activity: null };
+  const hungerBefore = b.hunger;
+  a.x -= 2;
+  w.creatures.push(b);
+  step(w);
+  assert.equal(a.last.activity.status, "interrupted");
+  assert.equal(fruit.portion, portion);
+  run(w, 49);
+  assert.equal(fruit.portion, 0);
+  assert.ok(Math.abs(b.hunger - (hungerBefore + 50 * 0.0032 * DT - portion * 0.55)) < 1e-12);
+});
+
+test("Mesmo com fome inicial zero, os pais precisam comer antes de reproduzir de novo", () => {
+  const w = createWorld(data, "reproduction");
+  const parents = [...w.creatures];
+  for (const parent of parents) Object.assign(parent, { genome: mateGenome, hunger: 0 });
+  run(w, 73);
+  assert.equal(w.events.filter((event) => event.type === "birth").length, 1);
+  run(w, MATE_COST.recovery / DT);
+  for (const parent of parents) {
+    assert.equal(recoverySeconds(w, parent), 0);
+    assert.equal(reproductiveBlocker(w, parent), "hunger");
+  }
+  assert.equal(w.events.filter((event) => event.type === "birth").length, 1);
+});
+
+test("O impulso responde de forma gradual à saúde e acasalar mantém as guardas de saúde existentes", () => {
+  const driveChanges = [1, 0.9, 0.8, 0.7].map((health) => {
+    const { w, c } = urgentCreature();
+    Object.assign(c, { genome: stillGenome, health, bowel: 0.16, reproductiveDrive: 0.5 });
+    step(w);
+    return c.reproductiveDrive - 0.5;
+  });
+  assert.ok(driveChanges[0] > driveChanges[1] && driveChanges[1] > driveChanges[2]);
+  assert.equal(driveChanges[2], 0);
+  assert.ok(driveChanges[3] < 0);
+
+  const w = createWorld(data, "reproduction");
+  const [a, b] = w.creatures;
+  a.health = 0.77;
+  assert.equal(reproductiveBlocker(w, a), "health");
+  for (const c of [a, b]) {
+    c.health = 0.79;
+    assert.ok(reproductiveReady(w, c));
+  }
+  run(w, 72);
+  assert.equal(a.activity.kind, "Acasalar");
+  a.health = 0.71;
+  step(w);
+  assert.equal(a.last.activity.status, "completed");
+  assert.equal(w.events.filter((event) => event.type === "birth").length, 1);
+});
+
+test("O contato não aprofunda sobreposições existentes e permite sair e contornar", () => {
+  const w = createWorld(data, "reproduction");
+  const [a, b] = w.creatures;
+  Object.assign(a, { x: 11.5, y: 6.5, angle: 0, genome: movingGenome });
+  Object.assign(b, { x: 12.2, y: 6.5, genome: stillGenome });
+  const before = dist(a, b);
+  step(w);
+  assert.ok(dist(a, b) > before);
+  assert.ok(Math.abs(a.y - b.y) > 0.07);
+  a.angle = Math.PI;
+  const afterSlide = dist(a, b);
+  step(w);
+  assert.ok(dist(a, b) > afterSlide + 0.07);
+
+  Object.assign(a, { x: 11.05, y: 6.5, angle: 0 });
+  Object.assign(b, { x: 12, y: 6.5, angle: Math.PI, genome: movingGenome });
+  for (let i = 0; i < 30; i++) {
+    step(w);
+    assert.ok(dist(a, b) >= 2 * RADIUS - 1e-10);
+    assert.ok(w.creatures.every((c) => fits(w, c.x, c.y)));
+  }
+  assert.ok(a.x > b.x);
+});
+
+test("O desvio não pisa na água e o contato permite chegar à margem", () => {
+  const w = createWorld(data, "reproduction");
+  w.map = ["ggggg", "ggggg", "~~~~~"];
+  w.width = 5;
+  w.height = 3;
+  const [a, b] = w.creatures;
+  Object.assign(a, { x: 1.5, y: 1.535, angle: 0, genome: movingGenome });
+  Object.assign(b, { x: 2.43, y: 1.535, genome: stillGenome });
+  step(w);
+  assert.ok(a.y < 1.535);
+  assert.ok(a.speed > 0);
+  assert.ok(fits(w, a.x, a.y));
+  assert.equal(sense(w, a).input["Água na margem"], 1);
+});
+
+test("Um movimento no passo do parto respeita o círculo do recém-nascido", () => {
+  const control = createWorld(data, "reproduction");
+  run(control, 73);
+  const spot = control.creatures[2];
+  const w = createWorld(data, "reproduction");
+  run(w, 72);
+  const mover = { ...w.creatures[0], id: w.nextId++, activity: null, genome: movingGenome,
+    x: spot.x, y: spot.y + 2 * RADIUS + 0.03, angle: -Math.PI / 2 };
+  w.creatures.push(mover);
+  step(w);
+  const child = w.creatures[3];
+  assert.equal(child.x, spot.x);
+  assert.equal(child.y, spot.y);
+  assert.equal(child.last.action, "Aguardando");
+  assert.ok(dist(mover, child) >= 2 * RADIUS - 1e-10);
+  assert.ok(mover.speed > 0);
+});
 
 test("A urgência mínima limita a proposta genética e uma interrupção não dá alívio", () => {
   const { w, c } = urgentCreature();
@@ -508,6 +671,52 @@ test("O dano por resíduo é limitado quando vários depósitos se sobrepõem", 
   step(w);
   assert.ok(Math.abs(c.health - (1 - WASTE_DAMAGE * DT)) < 1e-12);
   assert.equal(c.damageCause, "Exposição a resíduos");
+});
+
+test("O corpo aparece na morte, expõe no passo seguinte e se decompõe com o tempo", () => {
+  const { w, c } = urgentCreature();
+  Object.assign(c, { genome: stillGenome, bowel: 0.16, birthTick: -100_000 });
+  for (const offset of [0.3, 0.9, BODY_DAMAGE_RANGE + 0.01])
+    w.creatures.push({ ...c, id: w.nextId++, birthTick: -1200, x: c.x + offset });
+  const [, near, mid, far] = w.creatures;
+  step(w);
+  assert.equal(c.death.cause, "Velhice");
+  const [body] = w.bodies;
+  assert.deepEqual(body, { x: c.x, y: c.y, angle: c.angle, tick: 1 });
+  assert.equal(bodyFreshness(w, body), 1);
+  assert.ok(w.creatures.every((creature) => creature.health === 1));
+  step(w);
+  assert.ok(near.health < mid.health && mid.health < far.health);
+  assert.equal(far.health, 1);
+  assert.equal(near.damageCause, "Exposição a corpos");
+  assert.equal(far.damageCause, null);
+  const firstLoss = 1 - near.health;
+  const healthAfterFirstLoss = near.health;
+  step(w);
+  assert.ok(healthAfterFirstLoss - near.health < firstLoss);
+
+  w.creatures = [];
+  run(w, BODY_LIFETIME / DT - 3);
+  assert.equal(w.bodies.length, 1);
+  assert.ok(bodyFreshness(w, body) > 0);
+  step(w);
+  assert.equal(bodyFreshness(w, body), 0);
+  assert.equal(w.bodies.length, 0);
+});
+
+test("O dano por corpos sobrepostos tem teto independente do resíduo e registra a causa da morte", () => {
+  const { w, c } = urgentCreature();
+  Object.assign(c, { genome: stillGenome, bowel: 0.16 });
+  w.bodies = Array.from({ length: 100 }, () => ({ x: c.x, y: c.y, angle: 0, tick: 0 }));
+  w.waste = Array.from({ length: 100 }, () => ({ x: c.x, y: c.y, tick: 0, owner: 991 }));
+  step(w);
+  assert.ok(Math.abs(c.health - (1 - (BODY_DAMAGE + WASTE_DAMAGE) * DT)) < 1e-12);
+  assert.equal(c.damageCause, "Exposição a corpos");
+  c.health = 0.001;
+  step(w);
+  assert.equal(c.death.cause, "Exposição a corpos");
+  assert.equal(w.events.at(-1), c.death);
+  assert.equal(w.bodies.length, 101);
 });
 
 test("Após os custos de acasalamento, a recuperação decresce e o impulso volta gradualmente", () => {

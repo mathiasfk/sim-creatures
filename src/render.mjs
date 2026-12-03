@@ -1,4 +1,4 @@
-import { TERRAIN, dist, DT, HEARING, RADIUS, stage, wasteFreshness } from "./engine.mjs";
+import { TERRAIN, bodyFreshness, dist, DT, HEARING, RADIUS, stage, wasteFreshness } from "./engine.mjs";
 const TILE = 32;
 const variety = (x, y, s = 0) => {
   const n = Math.sin(x * 127.1 + y * 311.7 + s * 87.9) * 43758.545;
@@ -212,6 +212,36 @@ function drawFruit(g, fruit) {
   }
   g.restore();
 }
+function drawBody(g, body, freshness) {
+  g.save();
+  g.translate(body.x, body.y);
+  g.rotate(body.angle);
+  g.globalAlpha = freshness;
+  g.fillStyle = "#514b384d";
+  g.beginPath();
+  g.ellipse(0, 0, 0.44, 0.28, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = "#f1e9d1";
+  g.lineCap = "round";
+  g.lineWidth = 0.055;
+  g.beginPath();
+  g.moveTo(-0.31, 0);
+  g.lineTo(0.19, 0);
+  for (const x of [-0.24, -0.11, 0.02]) {
+    g.moveTo(x - 0.04, -0.14);
+    g.quadraticCurveTo(x + 0.16, 0, x - 0.04, 0.14);
+  }
+  g.stroke();
+  g.fillStyle = "#f1e9d1";
+  g.beginPath();
+  g.ellipse(0.27, 0, 0.14, 0.115, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#534a36";
+  g.beginPath();
+  g.arc(0.31, -0.032, 0.029, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
 export class WorldView {
   constructor(canvas) {
     this.canvas = canvas;
@@ -302,6 +332,7 @@ export class WorldView {
         g.globalAlpha = 1;
       }
     }
+    for (const body of w.bodies) drawBody(g, body, bodyFreshness(w, body));
     for (const f of w.food) if (f.ready && f.portion > 0) drawFruit(g, f);
     for (const waste of w.waste) {
       g.globalAlpha = wasteFreshness(w, waste);

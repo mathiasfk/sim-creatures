@@ -1,0 +1,32 @@
+{
+  "name": "Duas Margens",
+  "channel": [17, 20],
+  "starts": [[15, 10], [13, 9], [12, 11], [15, 12], [14, 13], [12, 8], [11, 10], [13, 14], [10, 12], [15, 7], [14, 15], [9, 9]],
+  "food": [[5, 5], [6, 9], [5, 14], [4, 19], [7, 17], [9, 18], [10, 15], [8, 12], [10, 5], [13, 4], [14, 6], [16, 8], [10, 8], [13, 19], [14, 21], [16, 16], [15, 14], [16, 13], [20, 10], [20, 11], [21, 9], [21, 12], [22, 7], [22, 14], [23, 17], [23, 4], [24, 10], [25, 12], [26, 6], [26, 15], [28, 8], [29, 11], [29, 16], [32, 5], [33, 10], [34, 15], [33, 20], [28, 21], [25, 20], [21, 19]],
+  "tiles": [
+    "ggggggggggggggggg~~~gggggggggggggggggg",
+    "gggggggggg...gggg~~~gggggggggggggggggg",
+    "ggggggggg.....ggg~~~gggggggggggggggggg",
+    "ggggggggg.....ggg~~~ggggggg.....gggggg",
+    "ggggggggg....gggg~~~ggggggg.....gggggg",
+    "ggggggggggg..gggg~~~ggggggg.....gggggg",
+    "ggggggggggggggggg~~~gggggggggggggggggg",
+    "ggggggggggggggggg~~~gggggggggggggggggg",
+    "ggggggggggggggggg~~~gggggggggggggggggg",
+    "ggggggggggggggggg~~~gggggggggggggggggg",
+    "ggggggggggggggggg...gggggggggggggggggg",
+    "ggggggggggggggggg...gggggggg.g...ggggg",
+    "ggggggggggggggggg~~~ggggggg.......gggg",
+    "ggggggggggggggggg~~~ggggggg.......gggg",
+    "ggggggggggggggggg~~~ggggggg.......gggg",
+    "ggggggggggggggggg~~~gggggggg.....ggggg",
+    "ggggggggggggggggg~~~gggggggggggggggggg",
+    "ggggggggggggggggg~~~gggggggggggggggggg",
+    "gggggg...gggggggg~~~gggggggggggggggggg",
+    "ggggg......gggggg~~~gggggggggggggggggg",
+    "gggg.......gggggg~~~gggggggggggggggggg",
+    "gggg.......gggggg~~~gggggggggggggggggg",
+    "gggggg...gggggggg~~~gggggggggggggggggg",
+    "ggggggggggggggggg~~~gggggggggggggggggg"
+  ]
+}

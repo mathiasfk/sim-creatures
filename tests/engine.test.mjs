@@ -18,6 +18,7 @@ import {
   MATE_COST,
   MATE_HUNGER_LIMIT,
   recoverySeconds,
+  riverBank,
   reproductiveBlocker,
   reproductiveReady,
   RADIUS,
@@ -504,6 +505,58 @@ const eatGenome = { ...stillGenome, loci: LOCI.map(({ id }, i) =>
   id === "bias>output:eat" ? 2 : stillGenome.loci[i]) };
 const mateGenome = { ...stillGenome, loci: LOCI.map(({ id }, i) =>
   id === "bias>output:mate" ? 2 : stillGenome.loci[i]) };
+const riverData = JSON.parse(readFileSync(new URL("../data/river.json", import.meta.url)));
+
+test("O rio tem uma única passagem de terra, com fundadores a oeste e fruta nas duas margens", () => {
+  const w = createWorld(riverData, "river");
+  const [west, east] = riverData.channel;
+  const passage = [];
+  for (let y = 0; y < w.height; y++) {
+    const strip = w.map[y].slice(west, east);
+    if (strip === ".".repeat(east - west)) passage.push(y);
+    else assert.equal(strip, "~".repeat(east - west));
+    for (let x = west; x < east; x++)
+      assert.equal(fits(w, x + 0.5, y + 0.5), passage.includes(y));
+  }
+  assert.equal(passage.length, 2);
+  assert.equal(passage[1], passage[0] + 1);
+  assert.equal(w.creatures.length, 12);
+  assert.ok(w.creatures.every((c) => riverBank(w, c.x) === "west" && fits(w, c.x, c.y)));
+  assert.deepEqual(new Set(w.food.map((fruit) => riverBank(w, fruit.x))), new Set(["west", "east"]));
+  assert.deepEqual(w, createWorld(riverData, "river"));
+});
+
+test("Só registra a chegada do outro lado e identifica a prole nascida a leste", () => {
+  const w = createWorld(riverData, "river");
+  const [a, b] = w.creatures;
+  const [west, east] = riverData.channel;
+  const y = w.map.findIndex((row) => row[west] === ".");
+  w.creatures = [a, b];
+  for (const [i, parent] of w.creatures.entries())
+    Object.assign(parent, { x: west - 0.5, y: y + i + 0.5, angle: 0, genome: movingGenome });
+  for (let i = 0; i < 50 && a.x < west; i++) step(w);
+  assert.equal(riverBank(w, a.x), null);
+  assert.equal(w.river.eastArrivals, 0);
+  assert.ok(w.events.every((event) => event.type !== "crossing"));
+  for (let i = 0; i < 150 && a.x < east + 2; i++) step(w);
+  assert.ok(a.x >= east + 2);
+  assert.equal(w.river.eastArrivals, 2);
+  for (const parent of [a, b]) {
+    assert.equal(parent.riverJourney.crossings, 1);
+    assert.ok(parent.riverJourney.firstCrossingTick > 0);
+    Object.assign(parent, { genome: mateGenome, hunger: 0, thirst: 0, sleep: 0, reproductiveDrive: 1 });
+  }
+  run(w, 73);
+  const [birth] = w.events.filter(({ type }) => type === "birth");
+  const child = w.creatures.find((c) => c.id === birth.id);
+  assert.deepEqual(birth.parents, [a.id, b.id]);
+  assert.equal(birth.bank, "east");
+  assert.equal(child.riverJourney.birthBank, "east");
+  assert.equal(child.riverJourney.crossings, 0);
+  assert.equal(w.river.eastBirths, 1);
+  assert.equal(w.river.eastArrivals, 2);
+});
+
 function urgentCreature() {
   const w = createWorld(data, "rest");
   const [c] = w.creatures;

@@ -30,6 +30,7 @@ export const NAMES = [
 ];
 export const SCENARIOS = {
   vale: "Vale das Amoras",
+  river: "Duas Margens",
   food: "Busca por alimento",
   water: "Água na margem",
   rest: "Hora do descanso",
@@ -351,9 +352,33 @@ function clearPath(w, a, b) {
   return true;
 }
 
+export function riverBank(w, x) {
+  if (!w.river) return null;
+  const [westEdge, eastEdge] = w.river.channel;
+  return x < westEdge ? "west" : x >= eastEdge ? "east" : null;
+}
+
+function recordCrossing(w, c) {
+  if (!w.river) return;
+  const bank = riverBank(w, c.x);
+  const journey = c.riverJourney;
+  if (!bank || bank === journey.lastBank) return;
+  if (journey.lastBank) {
+    journey.crossings++;
+    journey.firstCrossingTick ??= w.tick;
+    w.events.push({ type: "crossing", tick: w.tick, id: c.id, generation: c.generation, from: journey.lastBank, to: bank });
+  }
+  if (bank === "east" && !journey.reachedEast) {
+    w.river.eastArrivals++;
+    journey.reachedEast = true;
+  }
+  journey.lastBank = bank;
+}
+
 function creature(w, x, y, angle, genome, parents = []) {
   const id = w.nextId++;
   const appearance = phenotype(genome);
+  const bank = riverBank(w, x);
   return {
     id, x, y, angle,
     name: NAMES[id % NAMES.length] + (id < NAMES.length ? "" : " " + (id + 1)),
@@ -371,6 +396,9 @@ function creature(w, x, y, angle, genome, parents = []) {
     age: parents.length ? 0 : ticks(appearance.lifespan * 0.2) * DT,
     parents: parents.map((p) => p.id),
     generation: parents.length ? 1 + Math.max(...parents.map((p) => p.generation)) : 0,
+    ...(w.river ? { riverJourney: {
+      birthBank: bank, lastBank: bank, crossings: 0, firstCrossingTick: null, reachedEast: bank === "east",
+    } } : {}),
     fertileAt: 0,
     activity: null,
     death: null,
@@ -415,8 +443,9 @@ export function createWorld(data, scenario = "vale", { seed = 42, mutationRate =
     waste: [],
     bodies: [],
   };
-  if (scenario === "vale") {
-    const starts = [
+  if (scenario === "vale" || scenario === "river") {
+    if (scenario === "river") w.river = { channel: data.channel, eastArrivals: 0, eastBirths: 0 };
+    const starts = scenario === "river" ? data.starts : [
       [20, 12], [31, 13], [11, 9], [23, 19], [6, 13], [16, 20],
       [25, 5], [38, 22], [10, 25], [5, 5], [32, 20], [17, 8],
     ];
@@ -429,9 +458,14 @@ export function createWorld(data, scenario = "vale", { seed = 42, mutationRate =
     }
     // Stagger initially ripe fruit without changing the seeded placement or genotypes.
     const ripeness = { state: (seed ^ 0x17c6d8e5) >>> 0 };
-    for (let i = 0; i < 58; i++) {
-      const lifetime = ticks(FRUIT_LIFETIME / 2 + random(ripeness) * FRUIT_LIFETIME / 2);
-      addFood(w, Math.floor(random(setup) * w.width), Math.floor(random(setup) * w.height), lifetime);
+    const initialLifetime = () => ticks(FRUIT_LIFETIME / 2 + random(ripeness) * FRUIT_LIFETIME / 2);
+    if (scenario === "river") {
+      for (const [x, y] of data.food) addFood(w, x, y, initialLifetime());
+    } else {
+      for (let i = 0; i < 58; i++) {
+        const lifetime = initialLifetime();
+        addFood(w, Math.floor(random(setup) * w.width), Math.floor(random(setup) * w.height), lifetime);
+      }
     }
   } else {
     const social = scenario === "social" || scenario === "social-recovery";
@@ -746,7 +780,12 @@ function advancePair(w, a, b, reports, newborns, cells) {
     parent.reproductiveDrive = 0;
     parent.fertileAt = w.tick + COOLDOWN;
   }
-  w.events.push({ type: "birth", tick: w.tick, id: child.id, parents: child.parents, generation: child.generation });
+  const birth = { type: "birth", tick: w.tick, id: child.id, parents: child.parents, generation: child.generation };
+  if (w.river) {
+    birth.bank = child.riverJourney.birthBank;
+    if (birth.bank === "east") w.river.eastBirths++;
+  }
+  w.events.push(birth);
   finish("Filhote nasceu", true);
 }
 
@@ -846,6 +885,7 @@ export function step(w) {
       else if (action === "Fazer cocô") report = startActivity(c, action, BOWEL_DURATION);
       else report = move(w, c, brain, creatureCells);
     }
+    recordCrossing(w, c);
     c.last = { sensors, brain, proposal: brain.winner, ...report, tick: w.tick };
   }
   w.creatures.push(...newborns);

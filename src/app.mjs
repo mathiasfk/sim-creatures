@@ -1,4 +1,4 @@
-import { createWorld, stage, step, SCENARIOS, DT, MATE_COST, MATE_HUNGER_LIMIT, recoverySeconds, reproductiveBlocker } from "./engine.mjs";
+import { createWorld, stage, step, SCENARIOS, DT, MATE_COST, MATE_HUNGER_LIMIT, recoverySeconds, reproductiveBlocker, riverBank } from "./engine.mjs";
 import { WorldView, drawCreature } from "./render.mjs";
 import { NetworkView } from "./network-view.mjs";
 import { GeneticsView } from "./genetics-view.mjs";
@@ -27,6 +27,7 @@ const paths = {
 };
 const scenarioLabels = {
   vale: "Blackberry Valley",
+  river: "River Crossing",
   food: "Searching for Food",
   water: "Water at the Shore",
   rest: "Time to Rest",
@@ -130,10 +131,11 @@ function icon(key) {
 document
   .querySelectorAll("[data-icon]")
   .forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
-const map = await fetch("./data/world.json").then((r) => {
-  if (!r.ok) throw Error("Could not load the map");
+const loadMap = (name) => fetch(`./data/${name}.json`).then((r) => {
+  if (!r.ok) throw Error(`Could not load the ${name} map`);
   return r.json();
 });
+const [map, riverMap] = await Promise.all([loadMap("world"), loadMap("river")]);
 let w,
   history,
   selected = null,
@@ -157,6 +159,7 @@ const scenarioSelect = $("#scenario"),
 for (const id of Object.keys(SCENARIOS))
   scenarioSelect.add(new Option(scenarioLabels[id], id));
 const num = (v) => v.toFixed(2);
+const bankLabel = (bank) => bank === "west" ? "West bank" : bank === "east" ? "East bank" : "Passage";
 const specimen = (id) => "#" + String(id + 1).padStart(2, "0");
 const rows = (entries) =>
   '<dl class="data-list">' +
@@ -215,7 +218,9 @@ function selectCreature(id) {
   drawDetails();
 }
 function reset() {
-  w = createWorld(map, scenarioSelect.value);
+  const scenario = scenarioSelect.value;
+  w = createWorld(scenario === "river" ? riverMap : map, scenario);
+  $("#river-summary").hidden = !w.river;
   history = new WorldHistory(w, Math.round(1 / DT));
   selected = null;
   populationKey = null;
@@ -223,7 +228,7 @@ function reset() {
   view.reset(w);
   setFollow(false);
   playback.reset();
-  playing = w.scenario === "vale";
+  playing = w.scenario === "vale" || w.scenario === "river";
   displayedTick = -1;
   updatePlay();
   if (["trail", "social", "social-recovery"].includes(w.scenario)) $("#trails").checked = true;
@@ -268,6 +273,8 @@ function drawDetails() {
     String(t % 60).padStart(2, "0") +
     " · Step " +
     w.tick;
+  if (w.river) $("#river-summary").textContent =
+    `East bank: ${w.river.eastArrivals} arrivals · ${w.river.eastBirths} births`;
   if (!inspector.open) return;
   const c = selected;
   if (!c) {
@@ -289,6 +296,13 @@ function drawDetails() {
         ["Age / lifespan", seconds(c.age) + " / " + seconds(c.lifespan)],
         ["Generation", c.generation],
         ["Parents", c.parents.length ? c.parents.map(specimen).join(" and ") : "Founder"],
+        ...(c.riverJourney ? [
+          ["Location", bankLabel(riverBank(w, c.x))],
+          ["Born on", bankLabel(c.riverJourney.birthBank)],
+          ["River crossings", c.riverJourney.crossings],
+          ["First crossing", c.riverJourney.firstCrossingTick === null
+            ? "None yet" : seconds(c.riverJourney.firstCrossingTick * DT)],
+        ] : []),
         [c.death ? "Cause of death" : "Observed damage", damage ? engineLabel(damage) : "None this step"],
       ]) +
       "<h3>Needs</h3>" +

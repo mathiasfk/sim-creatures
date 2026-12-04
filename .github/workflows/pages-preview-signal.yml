@@ -1,0 +1,16 @@
+name: Pages preview signal
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, closed, edited]
+
+permissions: {}
+
+jobs:
+  signal:
+    if: github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    steps:
+      # The default-branch Pages workflow uses completion as a signal only.
+      - run: ":"

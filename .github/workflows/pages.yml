@@ -3,9 +3,12 @@ name: GitHub Pages
 on:
   push:
     branches: [main]
-  pull_request_target:
-    types: [opened, reopened, synchronize, closed, edited]
+  workflow_run:
+    workflows: [Pages preview signal]
+    types: [completed]
   workflow_dispatch:
+
+permissions: {}
 
 concurrency:
   group: github-pages
@@ -13,13 +16,18 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.event_name == 'pull_request_target' || github.ref == 'refs/heads/main'
+    # Trust only the default-branch workflow and the repository's open-PR list,
+    # not files or artifacts produced by the signal run.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.id == github.event.repository.id))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
-    outputs:
-      preview: ${{ steps.assemble.outputs.preview }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,18 +36,13 @@ jobs:
       - name: Verify preview cleanup
         run: node --test tests/pages.test.mjs
       - name: Assemble site and previews
-        id: assemble
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" \
             --jq '.[] | select(.head.repo.full_name == .base.repo.full_name) | [.number, .head.sha] | @tsv' \
             > "$RUNNER_TEMP/pages-previews.tsv"
           bash .github/scripts/assemble-pages.sh "$RUNNER_TEMP/pages" "$RUNNER_TEMP/pages-previews.tsv"
-          if [[ -n "$PR_NUMBER" && -f "$RUNNER_TEMP/pages/previews/pr-$PR_NUMBER/index.html" ]]; then
-            echo "preview=$PR_NUMBER" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/upload-pages-artifact@v4
         with:
           path: ${{ runner.temp }}/pages
@@ -57,12 +60,8 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-      - name: Add preview links to the run summary
+      - name: Link to the preview index
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
-          PR_NUMBER: ${{ needs.prepare.outputs.preview }}
         run: |
           echo "[Pré-visualizações abertas](${PAGE_URL%/}/previews/)" >> "$GITHUB_STEP_SUMMARY"
-          if [[ -n "$PR_NUMBER" ]]; then
-            echo "[Pré-visualização do PR #$PR_NUMBER](${PAGE_URL%/}/previews/pr-$PR_NUMBER/)" >> "$GITHUB_STEP_SUMMARY"
-          fi

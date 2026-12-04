@@ -22,7 +22,7 @@ Open the [local simulator](http://127.0.0.1:8765) in a modern browser. The proje
 
 ## Map and controls
 
-The map fills the browser window below the header. Use the **Scenario** selector to switch scenarios. **Pause** and **Play** control playback. Use **»** to cycle through **1×**, **2×**, and **3×** (24, 48, and 72 steps per real second). All speeds run the same simulation steps; on a busy device the clock can fall behind instead of skipping steps. **Step** pauses and advances exactly one step at any speed. **Reset** recreates the current scenario with the same seed. Blackberry Valley starts running, and the other scenarios start paused.
+The map fills the browser window below the header. Use the **Scenario** selector to switch scenarios. **Pause** and **Play** control playback. Use **»** to cycle through **1×**, **2×**, and **3×** (24, 48, and 72 steps per real second). All speeds run the same simulation steps; on a busy device the clock can fall behind instead of skipping steps. **Step** pauses and advances exactly one step at any speed. **Reset** recreates the current scenario with the same seed. Blackberry Valley and River Crossing start running; the guided scenarios start paused.
 
 Drag to pan. Use the mouse wheel or the **+** and **−** buttons to zoom. **Fit map** brings the entire map into view. With the map focused, the arrow keys pan and Space pauses or resumes playback.
 
@@ -46,6 +46,7 @@ Open **World statistics** from the toolbar. The population chart changes at birt
 | Scenario | What to watch |
 | --- | --- |
 | Blackberry Valley | Twelve adults begin with distinct seeded genomes. Watch the population, parent IDs, and generations change. |
+| River Crossing | Twelve founders start on the west bank, with fruit on both sides and a single two-tile-wide land passage. The map counts first arrivals and births on the east bank. Inspector → Status shows birth bank, crossings, first crossing time, generation, and parents. |
 | Searching for Food | Scent guides Amora from outside visual range. Eating starts at step 73, reaches 50% at 97, and finishes at 121. |
 | Water at the Shore | The center ray detects water before Amora reaches the shore. Drinking starts at step 27, reaches 50% at 45, and finishes at 63. |
 | Time to Rest | Amora starts at 96% sleepiness. Rest starts at step 1 and finishes at 130, when sleepiness reaches 18%. Amora moves again on step 131. |

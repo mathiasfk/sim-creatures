@@ -227,6 +227,11 @@ select {
 }
 .map-info {
   top: 16px;
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+.river-summary {
+  flex-basis: 100%;
 }
 .map-key,
 .maptools {

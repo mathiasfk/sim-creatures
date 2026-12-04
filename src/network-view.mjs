@@ -6,9 +6,9 @@ const columns = [
   { label: "Outputs · linear", nodes: OUTPUT_NODES, x: 530, spacing: 59 },
 ];
 const WIDTH = 710;
-const HEIGHT = 700;
+const HEIGHT = Math.max(700, 52 + (INPUT_NODES.length - 1) * columns[0].spacing);
 const points = new Map(columns.flatMap(({ nodes, x, spacing }, layer) =>
-  nodes.map((node, index) => [node.id, { ...node, x, y: 362 + (index - (nodes.length - 1) / 2) * spacing, layer }]),
+  nodes.map((node, index) => [node.id, { ...node, x, y: HEIGHT / 2 + 12 + (index - (nodes.length - 1) / 2) * spacing, layer }]),
 ));
 const allNodes = [...points.values()];
 const connections = LOCI.filter(({ sourceId }) => sourceId !== null);

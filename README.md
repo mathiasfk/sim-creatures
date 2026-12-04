@@ -8,7 +8,7 @@ Open the simulator at [mathiasfk.github.io/sim-creatures](https://mathiasfk.gith
 
 The **GitHub Pages** workflow publishes `main` to the site root on every push. The publishing source under **Settings → Pages** is **GitHub Actions**.
 
-Each pull request opened against `main` from a branch in this repository gets a preview at `https://mathiasfk.github.io/sim-creatures/previews/pr-N/`, where `N` is the pull request number. Pushes to the branch update the preview. After the pull request is merged or closed, the next deployment removes its preview and link. The deployment summary links to the [preview index](https://mathiasfk.github.io/sim-creatures/previews/).
+Each pull request opened against `main` from a branch in this repository gets a preview at `https://mathiasfk.github.io/sim-creatures/previews/pr-N/`, where `N` is the pull request number. Pushes to the branch update the preview. After the pull request is merged or closed, the next deployment removes its preview and link. The deployment adds or updates one preview comment in each published PR discussion. The deployment summary links to the [preview index](https://mathiasfk.github.io/sim-creatures/previews/).
 
 **Pages preview signal** records pull request changes without checking out code or receiving repository permissions. The default-branch **GitHub Pages** workflow then queries GitHub for open same-repository PRs and exports their static files; it never runs PR code or reads artifacts from the signal. Forks do not get previews. To refresh manually, run **GitHub Pages** on `main` from the Actions tab.
 

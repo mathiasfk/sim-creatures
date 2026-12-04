@@ -28,6 +28,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      previews: ${{ steps.assemble.outputs.previews }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -36,6 +38,7 @@ jobs:
       - name: Verify preview cleanup
         run: node --test tests/pages.test.mjs
       - name: Assemble site and previews
+        id: assemble
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -43,6 +46,16 @@ jobs:
             --jq '.[] | select(.head.repo.full_name == .base.repo.full_name) | [.number, .head.sha] | @tsv' \
             > "$RUNNER_TEMP/pages-previews.tsv"
           bash .github/scripts/assemble-pages.sh "$RUNNER_TEMP/pages" "$RUNNER_TEMP/pages-previews.tsv"
+          {
+            printf 'previews='
+            while IFS=$'\t' read -r number revision; do
+              if [[ "$number" =~ ^[1-9][0-9]*$ && "$revision" =~ ^[0-9a-f]{40}$ &&
+                    -f "$RUNNER_TEMP/pages/previews/pr-$number/index.html" ]]; then
+                printf '%s:%s ' "$number" "$revision"
+              fi
+            done < "$RUNNER_TEMP/pages-previews.tsv"
+            printf '\n'
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v4
         with:
           path: ${{ runner.temp }}/pages
@@ -53,6 +66,8 @@ jobs:
     permissions:
       pages: write
       id-token: write
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -65,3 +80,22 @@ jobs:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
           echo "[Pré-visualizações abertas](${PAGE_URL%/}/previews/)" >> "$GITHUB_STEP_SUMMARY"
+
+  comment:
+    needs: [prepare, deploy]
+    if: needs.prepare.outputs.previews != '' && needs.deploy.outputs.page_url != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Share published previews on their pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+          PREVIEWS: ${{ needs.prepare.outputs.previews }}
+        run: bash .github/scripts/comment-pages-previews.sh

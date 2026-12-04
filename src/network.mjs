@@ -155,6 +155,32 @@ export function founderGenome(rng, fertile = true) {
   for (const index of bodyPositions) weights[index] += (random(extra) - 0.5) * 0.1;
   return { version: GENOME_VERSION, loci: weights };
 }
+
+const HYBRID_STEERING = new Set([
+  "output:turn", "hidden:h4", "hidden:h5", "hidden:h6", "hidden:h7",
+  "hidden:h10", "hidden:h11", "hidden:h12", "hidden:h13", "hidden:h14",
+  "hidden:h15", "hidden:h16", "hidden:h17",
+]);
+const INPUT_WEIGHT_SPAN = Math.sqrt(3 / INPUTS.length);
+const OUTPUT_WEIGHT_SPAN = Math.sqrt(3 / HIDDEN.length);
+
+export function populationFounderGenome(rng, mode = "standard") {
+  if (!["standard", "hybrid", "random"].includes(mode))
+    throw new RangeError("Unknown founder mode: " + mode);
+  const genome = founderGenome(rng);
+  if (mode === "standard") return genome;
+  // A separate stream keeps the original jitter paired between Standard and Hybrid.
+  const experiment = { state: (rng.state ^ 0x79b64f27) >>> 0 };
+  for (const [index, { sourceId, targetId }] of LOCI.entries()) {
+    if (mode === "hybrid" &&
+        (!sourceId || !HYBRID_STEERING.has(targetId) || random(experiment) >= 0.3)) continue;
+    const span = !sourceId ? 0.1 :
+      targetId.startsWith("hidden:") ? INPUT_WEIGHT_SPAN : OUTPUT_WEIGHT_SPAN;
+    genome.loci[index] = (2 * random(experiment) - 1) * span;
+  }
+  return genome;
+}
+
 export function inheritGenome(a, b, rng, rate = MUTATION_RATE) {
   a = migrateGenome(a);
   b = migrateGenome(b);

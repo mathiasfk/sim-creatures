@@ -183,6 +183,21 @@ select {
 #seed-error {
   color: #973b32;
 }
+.founder-experiment {
+  border-block-start: 1px solid var(--line);
+  padding-block: 8px 2px;
+}
+.founder-experiment summary {
+  cursor: pointer;
+}
+.founder-experiment div {
+  display: grid;
+  gap: 6px;
+  padding-block-start: 8px;
+}
+.founder-experiment small {
+  color: var(--muted);
+}
 .seed-actions {
   display: flex;
   justify-content: flex-end;

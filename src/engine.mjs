@@ -1,4 +1,4 @@
-import { decide, founderGenome, inheritGenome, INPUTS, MUTATION_RATE, phenotype, random, REFERENCE_GENOME, SOCIAL_GENOME } from "./network.mjs";
+import { decide, founderGenome, inheritGenome, INPUTS, MUTATION_RATE, phenotype, populationFounderGenome, random, REFERENCE_GENOME, SOCIAL_GENOME } from "./network.mjs";
 import { DEFAULT_SEED } from "./seed.mjs";
 export { decide, INPUTS } from "./network.mjs";
 
@@ -424,7 +424,9 @@ function waiting(w, c) {
     result: "Pronto para o primeiro passo", success: null, tick: w.tick, activity: null,
   };
 }
-export function createWorld(data, scenario = "vale", { seed = DEFAULT_SEED, mutationRate = MUTATION_RATE } = {}) {
+export function createWorld(data, scenario = "vale", {
+  seed = DEFAULT_SEED, mutationRate = MUTATION_RATE, founderMode = "standard",
+} = {}) {
   const map = data.tiles;
   const setup = { state: seed >>> 0 };
   const genetics = { state: (seed ^ 0x8d4f68b1) >>> 0 };
@@ -451,7 +453,7 @@ export function createWorld(data, scenario = "vale", { seed = DEFAULT_SEED, muta
       [25, 5], [38, 22], [10, 25], [5, 5], [32, 20], [17, 8],
     ];
     for (const [x, y] of starts) {
-      const c = creature(w, x + 0.5, y + 0.5, random(setup) * TAU, founderGenome(genetics));
+      const c = creature(w, x + 0.5, y + 0.5, random(setup) * TAU, populationFounderGenome(genetics, founderMode));
       c.hunger = 0.25 + random(setup) * 0.42;
       c.thirst = 0.22 + random(setup) * 0.44;
       c.sleep = 0.12 + random(setup) * 0.4;

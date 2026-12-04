@@ -144,6 +144,7 @@ let w,
   playing = true,
   speed = 1,
   seed = DEFAULT_SEED,
+  founderMode = "standard",
   tab = "status",
   networkView = null,
   geneticsView = null,
@@ -157,6 +158,13 @@ const speedButton = $("#speed");
 const seedDialog = $("#seed-dialog");
 const seedInput = $("#seed-input");
 const seedError = $("#seed-error");
+const founderExperiment = $("#founder-experiment");
+const founderSelect = $("#founder-mode");
+const founderHints = {
+  standard: "The original hand-tuned network with small seeded variations.",
+  hybrid: "Keeps the original drives and replaces about 30% of the weights feeding steering circuits.",
+  random: "Random weights throughout. The founders may not survive long enough to reproduce.",
+};
 const scenarioSelect = $("#scenario"),
   individual = $("#individual"),
   details = $("#details"),
@@ -225,7 +233,7 @@ function selectCreature(id) {
 }
 function reset() {
   const scenario = scenarioSelect.value;
-  w = createWorld(scenario === "river" ? riverMap : map, scenario, { seed });
+  w = createWorld(scenario === "river" ? riverMap : map, scenario, { seed, founderMode });
   $("#seed-value").textContent = String(seed);
   $("#river-summary").hidden = !w.river;
   history = new WorldHistory(w, Math.round(1 / DT));
@@ -436,12 +444,21 @@ function clearSeedError() {
   seedError.hidden = true;
   seedInput.removeAttribute("aria-invalid");
 }
+function updateFounderChoice() {
+  $("#founder-preset").textContent = founderSelect.selectedOptions[0].textContent;
+  $("#founder-hint").textContent = founderHints[founderSelect.value];
+}
 $("#edit-seed").onclick = () => {
   seedInput.value = String(seed);
   clearSeedError();
+  founderExperiment.hidden = !["vale", "river"].includes(w.scenario);
+  founderExperiment.open = false;
+  founderSelect.value = founderMode;
+  updateFounderChoice();
   seedDialog.showModal();
   seedInput.select();
 };
+founderSelect.onchange = updateFounderChoice;
 $("#cancel-seed").onclick = () => seedDialog.close();
 seedInput.oninput = clearSeedError;
 $("#seed-form").onsubmit = (event) => {
@@ -454,6 +471,7 @@ $("#seed-form").onsubmit = (event) => {
     return;
   }
   seed = next;
+  if (!founderExperiment.hidden) founderMode = founderSelect.value;
   seedDialog.close();
   reset();
 };

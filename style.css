@@ -133,6 +133,9 @@ select {
 .transport .primary:hover {
   background: #49694c;
 }
+#speed {
+  font-variant-numeric: tabular-nums;
+}
 .inspector {
   position: fixed;
   inset: auto 16px 16px auto;

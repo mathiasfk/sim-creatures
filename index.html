@@ -35,6 +35,14 @@
         <button id="reset" title="Reset scenario">
           <span data-icon="reset"></span><span class="control-label">Reset</span>
         </button>
+        <div class="seed-control" role="group" aria-label="Simulation seed">
+          <button id="random-seed" type="button" aria-label="Randomize seed" title="Randomize seed">
+            <span data-icon="shuffle"></span>
+          </button>
+          <button id="edit-seed" type="button" aria-haspopup="dialog" title="Set a specific seed">
+            Seed <span id="seed-value" aria-live="polite"></span>
+          </button>
+        </div>
       </div>
       <div class="toolbar" role="group" aria-label="Tools">
         <button id="open-inspector" aria-haspopup="dialog" title="Inspector">
@@ -72,6 +80,39 @@
         <button id="fit" data-icon="fit" aria-label="Fit map" title="Fit map"></button>
       </div>
     </main>
+    <dialog class="seed-dialog" id="seed-dialog" aria-labelledby="seed-title">
+      <form id="seed-form">
+        <h2 id="seed-title">Set simulation seed</h2>
+        <label for="seed-input">Seed</label>
+        <input id="seed-input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="seed-hint" autofocus />
+        <small id="seed-hint">Enter a whole number from 0 to 4,294,967,295.</small>
+        <p id="seed-error" role="alert" hidden>Enter a valid seed in that range.</p>
+        <details id="founder-experiment" class="founder-experiment">
+          <summary>Experiment · <span id="founder-preset">Standard</span></summary>
+          <div>
+            <label for="founder-mode">Founder genomes</label>
+            <select id="founder-mode" aria-describedby="founder-hint">
+              <option value="standard">Standard</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="random">From scratch</option>
+            </select>
+            <small id="founder-hint"></small>
+            <label for="initial-population">Initial population</label>
+            <div class="population-stepper">
+              <button id="population-minus" type="button" aria-label="Decrease initial population">−</button>
+              <input id="initial-population" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="population-hint population-error" />
+              <button id="population-plus" type="button" aria-label="Increase initial population">+</button>
+            </div>
+            <small id="population-hint"></small>
+            <p id="population-error" role="alert" hidden></p>
+          </div>
+        </details>
+        <div class="seed-actions">
+          <button type="button" id="cancel-seed">Cancel</button>
+          <button type="submit">Apply and reset</button>
+        </div>
+      </form>
+    </dialog>
     <dialog class="inspector" id="inspector" aria-labelledby="inspector-title">
       <header class="panelhead">
         <div class="panel-title">

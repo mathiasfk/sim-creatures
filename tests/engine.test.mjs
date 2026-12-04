@@ -9,6 +9,8 @@ import {
   BODY_SCENT_RANGE,
   bodyFreshness,
   createWorld,
+  defaultInitialPopulation,
+  MAX_INITIAL_POPULATION,
   decide,
   dist,
   DT,
@@ -972,4 +974,46 @@ test("Migração v2 mantém pesos antigos e não passa a reagir a cadáveres", (
   assert.ok(without.actions.some(({ name }) => name === "Fazer cocô"));
   const withBody = decide({ ...input, "Cadáver C": 1, "Odor de cadáver E": 1 }, migrated);
   assert.deepEqual(withBody.out.map(({ value }) => value), without.out.map(({ value }) => value));
+});
+
+test("A população inicial altera só a quantidade de fundadores, não as frutas nem os fundadores em comum", () => {
+  for (const [scenario, map] of [["vale", data], ["river", riverData]]) {
+    const baseline = defaultInitialPopulation(map, scenario);
+    assert.equal(baseline, 12);
+    for (const founderMode of ["standard", "hybrid", "random"]) {
+      for (const seed of [42, 17]) {
+        const options = { seed, founderMode };
+        const normal = createWorld(map, scenario, options);
+        assert.deepEqual(normal, createWorld(map, scenario, { ...options, initialPopulation: baseline }));
+        const counts = [1, baseline, 24, MAX_INITIAL_POPULATION];
+        const worlds = counts.map(initialPopulation => createWorld(map, scenario, { ...options, initialPopulation }));
+        for (const [i, world] of worlds.entries()) {
+          const count = counts[i];
+          assert.equal(world.creatures.length, count);
+          assert.deepEqual(world.food, normal.food);
+          assert.deepEqual(world.genetics, normal.genetics);
+          assert.equal(new Set(world.creatures.map(({ x, y }) => `${x},${y}`)).size, count);
+          for (const c of world.creatures) {
+            assert.ok(fits(world, c.x, c.y));
+            if (scenario === "river") assert.equal(c.riverJourney.birthBank, "west");
+          }
+          if (!i) continue;
+          // Sensor readings can change when extra founders are nearby, unlike their initial state.
+          const initialState = ({ last, ...c }) => c;
+          const previous = worlds[i - 1].creatures;
+          assert.deepEqual(world.creatures.slice(0, previous.length).map(initialState), previous.map(initialState));
+        }
+      }
+    }
+  }
+});
+
+test("O limite da população inicial não altera os cenários guiados", () => {
+  assert.equal(defaultInitialPopulation(data, "reproduction"), null);
+  assert.deepEqual(
+    createWorld(data, "reproduction", { initialPopulation: MAX_INITIAL_POPULATION }),
+    createWorld(data, "reproduction"),
+  );
+  for (const initialPopulation of [0, 1.5, "12", NaN, MAX_INITIAL_POPULATION + 1])
+    assert.throws(() => createWorld(data, "vale", { initialPopulation }), RangeError);
 });

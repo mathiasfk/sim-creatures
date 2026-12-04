@@ -97,6 +97,14 @@
               <option value="random">From scratch</option>
             </select>
             <small id="founder-hint"></small>
+            <label for="initial-population">Initial population</label>
+            <div class="population-stepper">
+              <button id="population-minus" type="button" aria-label="Decrease initial population">−</button>
+              <input id="initial-population" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="population-hint population-error" />
+              <button id="population-plus" type="button" aria-label="Increase initial population">+</button>
+            </div>
+            <small id="population-hint"></small>
+            <p id="population-error" role="alert" hidden></p>
           </div>
         </details>
         <div class="seed-actions">

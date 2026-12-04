@@ -1,4 +1,4 @@
-import { createWorld, stage, step, SCENARIOS, DT, MATE_COST, MATE_HUNGER_LIMIT, recoverySeconds, reproductiveBlocker, riverBank } from "./engine.mjs";
+import { createWorld, defaultInitialPopulation, MAX_INITIAL_POPULATION, stage, step, SCENARIOS, DT, MATE_COST, MATE_HUNGER_LIMIT, recoverySeconds, reproductiveBlocker, riverBank } from "./engine.mjs";
 import { WorldView, drawCreature } from "./render.mjs";
 import { NetworkView } from "./network-view.mjs";
 import { GeneticsView } from "./genetics-view.mjs";
@@ -145,6 +145,7 @@ let w,
   speed = 1,
   seed = DEFAULT_SEED,
   founderMode = "standard",
+  initialPopulations = {},
   tab = "status",
   networkView = null,
   geneticsView = null,
@@ -160,6 +161,14 @@ const seedInput = $("#seed-input");
 const seedError = $("#seed-error");
 const founderExperiment = $("#founder-experiment");
 const founderSelect = $("#founder-mode");
+const populationInput = $("#initial-population");
+const populationError = $("#population-error");
+const populationMinus = $("#population-minus");
+const populationPlus = $("#population-plus");
+populationError.textContent = `Enter a whole number from 1 to ${MAX_INITIAL_POPULATION}.`;
+function dataForScenario(scenario) {
+  return scenario === "river" ? riverMap : map;
+}
 const founderHints = {
   standard: "The original hand-tuned network with small seeded variations.",
   hybrid: "Keeps the original drives and replaces about 30% of the weights feeding steering circuits.",
@@ -233,7 +242,9 @@ function selectCreature(id) {
 }
 function reset() {
   const scenario = scenarioSelect.value;
-  w = createWorld(scenario === "river" ? riverMap : map, scenario, { seed, founderMode });
+  w = createWorld(dataForScenario(scenario), scenario, {
+    seed, founderMode, initialPopulation: initialPopulations[scenario],
+  });
   $("#seed-value").textContent = String(seed);
   $("#river-summary").hidden = !w.river;
   history = new WorldHistory(w, Math.round(1 / DT));
@@ -448,10 +459,36 @@ function updateFounderChoice() {
   $("#founder-preset").textContent = founderSelect.selectedOptions[0].textContent;
   $("#founder-hint").textContent = founderHints[founderSelect.value];
 }
+function readInitialPopulation() {
+  const value = parseSeed(populationInput.value);
+  return value !== null && value >= 1 && value <= MAX_INITIAL_POPULATION ? value : null;
+}
+function updatePopulationButtons() {
+  const value = readInitialPopulation();
+  populationError.hidden = true;
+  populationInput.removeAttribute("aria-invalid");
+  populationMinus.disabled = value === null || value === 1;
+  populationPlus.disabled = value === null || value === MAX_INITIAL_POPULATION;
+}
+function adjustPopulation(delta) {
+  const value = readInitialPopulation();
+  if (value === null || value + delta < 1 || value + delta > MAX_INITIAL_POPULATION) return;
+  populationInput.value = String(value + delta);
+  updatePopulationButtons();
+}
+populationInput.oninput = updatePopulationButtons;
+populationMinus.onclick = () => adjustPopulation(-1);
+populationPlus.onclick = () => adjustPopulation(1);
 $("#edit-seed").onclick = () => {
   seedInput.value = String(seed);
   clearSeedError();
-  founderExperiment.hidden = !["vale", "river"].includes(w.scenario);
+  const baseline = defaultInitialPopulation(dataForScenario(w.scenario), w.scenario);
+  founderExperiment.hidden = baseline === null;
+  if (baseline !== null) {
+    populationInput.value = String(initialPopulations[w.scenario] ?? baseline);
+    $("#population-hint").textContent = `Default: ${baseline}. Range: 1–${MAX_INITIAL_POPULATION}.`;
+    updatePopulationButtons();
+  }
   founderExperiment.open = false;
   founderSelect.value = founderMode;
   updateFounderChoice();
@@ -470,8 +507,19 @@ $("#seed-form").onsubmit = (event) => {
     seedInput.focus();
     return;
   }
+  if (!founderExperiment.hidden) {
+    const population = readInitialPopulation();
+    if (population === null) {
+      founderExperiment.open = true;
+      populationError.hidden = false;
+      populationInput.setAttribute("aria-invalid", "true");
+      populationInput.focus();
+      return;
+    }
+    founderMode = founderSelect.value;
+    initialPopulations[w.scenario] = population;
+  }
   seed = next;
-  if (!founderExperiment.hidden) founderMode = founderSelect.value;
   seedDialog.close();
   reset();
 };

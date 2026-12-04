@@ -170,7 +170,8 @@ select {
 .seed-dialog h2 {
   font-size: 18px;
 }
-#seed-input {
+#seed-input,
+#initial-population {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
@@ -180,7 +181,8 @@ select {
 #seed-hint {
   color: var(--muted);
 }
-#seed-error {
+#seed-error,
+#population-error {
   color: #973b32;
 }
 .founder-experiment {
@@ -190,13 +192,33 @@ select {
 .founder-experiment summary {
   cursor: pointer;
 }
-.founder-experiment div {
+.founder-experiment > div {
   display: grid;
   gap: 6px;
   padding-block-start: 8px;
 }
 .founder-experiment small {
   color: var(--muted);
+}
+#founder-hint {
+  margin-block-end: 4px;
+}
+.population-stepper {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 70px) 44px;
+  gap: 4px;
+}
+.population-stepper button {
+  min-height: 44px;
+  padding: 0;
+  font-size: 18px;
+}
+.population-stepper button:disabled {
+  cursor: default;
+  opacity: .45;
+}
+#initial-population {
+  text-align: center;
 }
 .seed-actions {
   display: flex;

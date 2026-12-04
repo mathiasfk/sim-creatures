@@ -424,8 +424,31 @@ function waiting(w, c) {
     result: "Pronto para o primeiro passo", success: null, tick: w.tick, activity: null,
   };
 }
+const VALE_STARTS = [
+  [20, 12], [31, 13], [11, 9], [23, 19], [6, 13], [16, 20],
+  [25, 5], [38, 22], [10, 25], [5, 5], [32, 20], [17, 8],
+];
+export const MAX_INITIAL_POPULATION = 64;
+const founderStarts = (data, scenario) =>
+  scenario === "vale" ? VALE_STARTS : scenario === "river" ? data.starts : null;
+export function defaultInitialPopulation(data, scenario) {
+  return founderStarts(data, scenario)?.length ?? null;
+}
+
+function additionalStarts(w, starts) {
+  const occupied = new Set(starts.map(([x, y]) => index(w, x, y)));
+  const candidates = [];
+  for (let y = 0; y < w.height; y++) {
+    for (let x = 0; x < w.width; x++) {
+      if ((w.river && riverBank(w, x + 0.5) !== "west") || occupied.has(index(w, x, y))) continue;
+      if (fits(w, x + 0.5, y + 0.5)) candidates.push([x, y]);
+    }
+  }
+  return candidates;
+}
+
 export function createWorld(data, scenario = "vale", {
-  seed = DEFAULT_SEED, mutationRate = MUTATION_RATE, founderMode = "standard",
+  seed = DEFAULT_SEED, mutationRate = MUTATION_RATE, founderMode = "standard", initialPopulation,
 } = {}) {
   const map = data.tiles;
   const setup = { state: seed >>> 0 };
@@ -446,18 +469,40 @@ export function createWorld(data, scenario = "vale", {
     waste: [],
     bodies: [],
   };
-  if (scenario === "vale" || scenario === "river") {
+  const starts = founderStarts(data, scenario);
+  if (starts) {
+    const count = initialPopulation ?? starts.length;
+    if (!Number.isInteger(count) || count < 1 || count > MAX_INITIAL_POPULATION)
+      throw new RangeError(`Initial population must be between 1 and ${MAX_INITIAL_POPULATION}.`);
     if (scenario === "river") w.river = { channel: data.channel, eastArrivals: 0, eastBirths: 0 };
-    const starts = scenario === "river" ? data.starts : [
-      [20, 12], [31, 13], [11, 9], [23, 19], [6, 13], [16, 20],
-      [25, 5], [38, 22], [10, 25], [5, 5], [32, 20], [17, 8],
-    ];
-    for (const [x, y] of starts) {
-      const c = creature(w, x + 0.5, y + 0.5, random(setup) * TAU, populationFounderGenome(genetics, founderMode));
-      c.hunger = 0.25 + random(setup) * 0.42;
-      c.thirst = 0.22 + random(setup) * 0.44;
-      c.sleep = 0.12 + random(setup) * 0.4;
+    function spawn([x, y], rng) {
+      const angle = random(rng) * TAU;
+      const hunger = 0.25 + random(rng) * 0.42;
+      const thirst = 0.22 + random(rng) * 0.44;
+      const sleep = 0.12 + random(rng) * 0.4;
+      const c = creature(w, x + 0.5, y + 0.5, angle, populationFounderGenome(genetics, founderMode));
+      Object.assign(c, { hunger, thirst, sleep });
       w.creatures.push(c);
+    }
+    for (const [i, start] of starts.entries()) {
+      if (i < count) spawn(start, setup);
+      // Burn the four baseline draws for omitted founders so Vale's fruit stays identical.
+      else for (let j = 0; j < 4; j++) random(setup);
+    }
+    if (count > starts.length) {
+      const placement = { state: (seed ^ 0x5da53019) >>> 0 };
+      const conditions = { state: (seed ^ 0x6f19ac43) >>> 0 };
+      const candidates = additionalStarts(w, starts);
+      if (candidates.length < count - starts.length)
+        throw new RangeError("Not enough land for the initial population.");
+      // Drawing without replacement keeps every larger population a superset at reset.
+      for (let i = starts.length; i < count; i++) {
+        const pick = Math.floor(random(placement) * candidates.length);
+        const start = candidates[pick];
+        candidates[pick] = candidates[candidates.length - 1];
+        candidates.pop();
+        spawn(start, conditions);
+      }
     }
     // Stagger initially ripe fruit without changing the seeded placement or genotypes.
     const ripeness = { state: (seed ^ 0x17c6d8e5) >>> 0 };

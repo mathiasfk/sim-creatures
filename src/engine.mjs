@@ -162,12 +162,12 @@ function around(cells, p, radius) {
     }
   return results;
 }
-export const WASTE_LIFETIME = 30;
+export const WASTE_LIFETIME = 40;
 export const WASTE_RANGE = 3.5;
 export const WASTE_DAMAGE_RANGE = 0.85;
 export const WASTE_DAMAGE = 0.055;
 export const BOWEL_MIN = 0.24;
-export const BODY_LIFETIME = 30;
+export const BODY_LIFETIME = 40;
 export const BODY_SCENT_RANGE = 3.5;
 export const BODY_DAMAGE_RANGE = 1.3;
 export const BODY_DAMAGE = 0.07;
@@ -255,6 +255,8 @@ export function sense(w, c, foodNearby = w.food, creaturesNearby = w.creatures,
 
 const ticks = (seconds) => Math.round(seconds / DT);
 const FOOD_DURATION = ticks(2);
+export const FRUIT_LIFETIME = 120;
+const FRUIT_REGROW_DURATION = ticks(24);
 const DRINK_DURATION = ticks(1.5);
 const SLEEP_MIN = ticks(3);
 const SLEEP_MAX = ticks(12);
@@ -375,12 +377,15 @@ function creature(w, x, y, angle, genome, parents = []) {
     last: null,
   };
 }
-function addFood(w, x, y) {
+function addFood(w, x, y, initialLifetime = ticks(FRUIT_LIFETIME)) {
   if (
     TERRAIN[tile(w, x, y)]?.grows &&
     !w.food.some((f) => Math.floor(f.x) === x && Math.floor(f.y) === y)
   )
-    w.food.push({ id: w.food.length, x: x + 0.5, y: y + 0.5, ready: true, portion: 1, reservedBy: null, regrow: 0 });
+    w.food.push({
+      id: w.food.length, x: x + 0.5, y: y + 0.5,
+      ready: true, portion: 1, reservedBy: null, regrow: 0, expireAt: w.tick + initialLifetime,
+    });
 }
 function waiting(w, c) {
   const sensors = sense(w, c);
@@ -422,8 +427,12 @@ export function createWorld(data, scenario = "vale", { seed = 42, mutationRate =
       c.sleep = 0.12 + random(setup) * 0.4;
       w.creatures.push(c);
     }
-    for (let i = 0; i < 58; i++)
-      addFood(w, Math.floor(random(setup) * w.width), Math.floor(random(setup) * w.height));
+    // Stagger initially ripe fruit without changing the seeded placement or genotypes.
+    const ripeness = { state: (seed ^ 0x17c6d8e5) >>> 0 };
+    for (let i = 0; i < 58; i++) {
+      const lifetime = ticks(FRUIT_LIFETIME / 2 + random(ripeness) * FRUIT_LIFETIME / 2);
+      addFood(w, Math.floor(random(setup) * w.width), Math.floor(random(setup) * w.height), lifetime);
+    }
   } else {
     const social = scenario === "social" || scenario === "social-recovery";
     const genome = scenario === "reproduction" ? founderGenome(genetics) : social ? SOCIAL_GENOME : REFERENCE_GENOME;
@@ -507,9 +516,18 @@ function outcome(action, result, success = true, activity = null) {
   return { action, result, success, activity };
 }
 
-function releaseFood(c) {
+function startFruitRegrowth(w, f) {
+  f.ready = false;
+  f.portion = 0;
+  f.reservedBy = null;
+  f.regrow = w.tick + FRUIT_REGROW_DURATION;
+}
+
+function releaseFood(w, c) {
   const f = c.activity?.food;
-  if (f?.reservedBy === c.id) f.reservedBy = null;
+  if (f?.reservedBy !== c.id) return;
+  if (w.tick >= f.expireAt) startFruitRegrowth(w, f);
+  else f.reservedBy = null;
 }
 
 function die(w, { c, sensors, brain }, cause, report) {
@@ -518,7 +536,7 @@ function die(w, { c, sensors, brain }, cause, report) {
     sensors, brain, proposal: brain.winner,
     ...outcome("Morto", cause, false, interrupted?.activity), tick: w.tick,
   };
-  releaseFood(c);
+  releaseFood(w, c);
   c.activity = null;
   c.speed = 0;
   c.death = { type: "death", tick: w.tick, id: c.id, cause, age: c.age, generation: c.generation };
@@ -530,9 +548,12 @@ function advanceEnvironment(w) {
   w.waste = w.waste.filter((deposit) => wasteFreshness(w, deposit) > 0);
   w.bodies = w.bodies.filter((body) => bodyFreshness(w, body) > 0);
   for (const f of w.food) {
-    if (!f.ready && w.tick >= f.regrow) {
+    if (f.ready && f.reservedBy === null && w.tick >= f.expireAt) {
+      startFruitRegrowth(w, f);
+    } else if (!f.ready && w.tick >= f.regrow) {
       f.ready = true;
       f.portion = 1;
+      f.expireAt = w.tick + ticks(FRUIT_LIFETIME);
     }
   }
   for (const [key, owners] of w.trails) {
@@ -642,7 +663,7 @@ function advanceSolo(w, c) {
   if (a.kind === "Comer") {
     const f = a.food;
     if (f.reservedBy !== c.id || !foodReach(f, c)) {
-      releaseFood(c);
+      releaseFood(w, c);
       return finishActivity(c, "Alimentação interrompida", false);
     }
     const remaining = a.serving * (1 - a.elapsed / a.duration);
@@ -651,9 +672,7 @@ function advanceSolo(w, c) {
     c.bowel = clamp(c.bowel + portion * DIGESTION);
     f.portion = remaining;
     if (a.elapsed >= a.duration) {
-      releaseFood(c);
-      f.ready = false;
-      f.regrow = w.tick + ticks(24);
+      startFruitRegrowth(w, f);
       return finishActivity(c, "Alimento consumido");
     }
   } else if (a.kind === "Beber") {

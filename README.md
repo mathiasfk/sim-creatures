@@ -22,7 +22,7 @@ Open the [local simulator](http://127.0.0.1:8765) in a modern browser. The proje
 
 ## Map and controls
 
-The map fills the browser window below the header. Use the **Scenario** selector to switch scenarios. **Pause** and **Play** control playback at 24 steps per second. **Step** pauses and advances exactly one step. **Reset** recreates the current scenario with the same seed. Blackberry Valley starts running, and the other scenarios start paused.
+The map fills the browser window below the header. Use the **Scenario** selector to switch scenarios. **Pause** and **Play** control playback. Use **»** to cycle through **1×**, **2×**, and **3×** (24, 48, and 72 steps per real second). All speeds run the same simulation steps; on a busy device the clock can fall behind instead of skipping steps. **Step** pauses and advances exactly one step at any speed. **Reset** recreates the current scenario with the same seed. Blackberry Valley starts running, and the other scenarios start paused.
 
 Drag to pan. Use the mouse wheel or the **+** and **−** buttons to zoom. **Fit map** brings the entire map into view. With the map focused, the arrow keys pan and Space pauses or resumes playback.
 

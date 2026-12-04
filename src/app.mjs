@@ -3,6 +3,7 @@ import { WorldView, drawCreature } from "./render.mjs";
 import { NetworkView } from "./network-view.mjs";
 import { GeneticsView } from "./genetics-view.mjs";
 import { WorldHistory, WorldStatsView } from "./world-stats.mjs";
+import { createPlayback } from "./playback.mjs";
 const $ = (s) => document.querySelector(s);
 const paths = {
   close: "M6 6l12 12 M18 6L6 18",
@@ -13,6 +14,7 @@ const paths = {
   fit: "M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6",
   pause: "M8 5v14 M16 5v14",
   play: "M7 4l12 8-12 8z",
+  "fast-forward": "M5 6l6 6-6 6 M13 6l6 6-6 6",
   step: "M5 5l10 7-10 7z M19 5v14",
   reset: "M4 5v5h5 M4 10a8 8 0 1 1 1 7",
   rays: "M3 18l16-13 M3 18l18-5 M3 18l17 2",
@@ -132,9 +134,8 @@ let w,
   history,
   selected = null,
   playing = true,
+  speed = 1,
   tab = "status",
-  accumulator = 0,
-  previous = performance.now(),
   networkView = null,
   geneticsView = null,
   populationKey = "",
@@ -142,6 +143,8 @@ let w,
 const view = new WorldView($("#world"));
 const statsDialog = $("#world-stats");
 const statsView = new WorldStatsView(statsDialog, engineLabel);
+const playback = createPlayback(DT);
+const speedButton = $("#speed");
 const scenarioSelect = $("#scenario"),
   individual = $("#individual"),
   details = $("#details"),
@@ -215,8 +218,7 @@ function reset() {
   syncPopulation();
   view.reset(w);
   setFollow(false);
-  accumulator = 0;
-  previous = performance.now();
+  playback.reset();
   playing = w.scenario === "vale";
   displayedTick = -1;
   updatePlay();
@@ -368,14 +370,13 @@ function draw() {
 }
 function toggle() {
   playing = !playing;
-  accumulator = 0;
-  previous = performance.now();
+  playback.reset();
   updatePlay();
   drawDetails();
 }
 function advance() {
   playing = false;
-  accumulator = 0;
+  playback.reset();
   step(w);
   history.record(w, true);
   syncPopulation();
@@ -385,6 +386,15 @@ function advance() {
   draw();
 }
 $("#toggle").onclick = $("#inspector-toggle").onclick = toggle;
+speedButton.onclick = () => {
+  speed = (speed % 3) + 1;
+  const label = `${speed}×`;
+  $("#speed-label").textContent = label;
+  speedButton.setAttribute("aria-label", `Simulation speed: ${label}`);
+  speedButton.title = `Simulation speed: ${label}. Switch to ${(speed % 3) + 1}×`;
+  playback.reset();
+};
+document.addEventListener("visibilitychange", () => playback.reset());
 $("#advance").onclick = $("#inspector-advance").onclick = advance;
 $("#stats-toggle").onclick = toggle;
 $("#stats-advance").onclick = advance;
@@ -505,15 +515,11 @@ canvas.onkeydown = (e) => {
 };
 reset();
 function loop(now) {
-  const elapsed = Math.min(0.25, (now - previous) / 1000);
-  previous = now;
-  if (playing) {
-    accumulator += elapsed;
-    while (accumulator >= DT) {
+  if (playing && !document.hidden) {
+    playback.frame(now, speed, () => {
       step(w);
       history.record(w);
-      accumulator -= DT;
-    }
+    });
   }
   if (displayedTick !== w.tick) {
     syncPopulation();

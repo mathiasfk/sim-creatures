@@ -13,6 +13,7 @@ import {
   dist,
   DT,
   fits,
+  FRUIT_LIFETIME,
   HEARING,
   MATE_COST,
   MATE_HUNGER_LIMIT,
@@ -86,7 +87,7 @@ test("Bebe na margem por 1,5 s, com recuperação em andamento e movimento trava
   step(w);
   assert.ok(c.speed > 0);
 });
-test("O odor orienta fora da visão e a fruta só perde todo o odor ao ser consumida", () => {
+test("O odor orienta fora da visão e desaparece quando a fruta é consumida", () => {
   const w = createWorld(data, "food");
   const [c] = w.creatures;
   const [fruit] = w.food;
@@ -114,6 +115,42 @@ test("O odor orienta fora da visão e a fruta só perde todo o odor ao ser consu
   step(w);
   assert.equal(fruit.ready, true);
   assert.equal(fruit.portion, 1);
+});
+test("Fruta não colhida some dos sensores ao vencer e volta a crescer após 24 s", () => {
+  const w = createWorld(data, "food");
+  const [c] = w.creatures;
+  const [fruit] = w.food;
+  Object.assign(c, { x: fruit.x - 0.5, y: fruit.y, angle: 0 });
+  w.creatures = [];
+  run(w, FRUIT_LIFETIME / DT - 1);
+  const signals = () => {
+    const { input } = sense(w, c);
+    return [input["Comida próxima"], input["Comida C"], input["Odor D"]];
+  };
+  assert.ok(signals().every((value) => value > 0));
+  step(w);
+  assert.deepEqual(signals(), [0, 0, 0]);
+  assert.equal(fruit.portion, 0);
+  run(w, 24 / DT - 1);
+  assert.equal(fruit.ready, false);
+  step(w);
+  assert.ok(signals().every((value) => value > 0));
+  assert.equal(fruit.portion, 1);
+  assert.equal(fruit.expireAt, w.tick + FRUIT_LIFETIME / DT);
+});
+
+test("Frutas já maduras no vale começam em idades diferentes, reproduzíveis pela seed", () => {
+  const w = createWorld(data, "vale", { seed: 17 });
+  const times = w.food.map((fruit) => fruit.expireAt * DT);
+  assert.deepEqual(w.food, createWorld(data, "vale", { seed: 17 }).food);
+  assert.ok(times.every((time) => time >= FRUIT_LIFETIME / 2 && time <= FRUIT_LIFETIME));
+  assert.ok(new Set(times).size > 1);
+  w.creatures = [];
+  const end = (FRUIT_LIFETIME + 24) / DT;
+  for (let tick = 0; tick < end; tick++) {
+    step(w);
+    assert.ok(w.food.some((fruit) => fruit.ready));
+  }
 });
 test("Descansar bloqueia movimento e termina com sono baixo após o mínimo", () => {
   const w = createWorld(data, "rest");
@@ -490,6 +527,38 @@ test("Uma refeição interrompida deixa a porção restante para outra criatura"
   run(w, 49);
   assert.equal(fruit.portion, 0);
   assert.ok(Math.abs(b.hunger - (hungerBefore + 50 * 0.0032 * DT - portion * 0.55)) < 1e-12);
+});
+
+test("Uma refeição em andamento pode terminar depois da validade da fruta", () => {
+  const w = createWorld(data, "food");
+  run(w, 97);
+  const [c] = w.creatures;
+  const [fruit] = w.food;
+  fruit.expireAt = w.tick + 1;
+  step(w);
+  assert.equal(fruit.ready, true);
+  assert.equal(fruit.reservedBy, c.id);
+  run(w, 23);
+  assert.equal(c.last.result, "Alimento consumido");
+  assert.equal(fruit.ready, false);
+  assert.equal(fruit.regrow, w.tick + 24 / DT);
+});
+
+test("Uma refeição interrompida não deixa fruta vencida para outra criatura", () => {
+  const w = createWorld(data, "food");
+  run(w, 97);
+  const [a] = w.creatures;
+  const [fruit] = w.food;
+  fruit.expireAt = w.tick + 1;
+  const b = { ...a, id: w.nextId++, x: fruit.x, y: fruit.y, genome: eatGenome, activity: null };
+  a.x -= 2;
+  w.creatures.push(b);
+  step(w);
+  assert.equal(a.last.activity.status, "interrupted");
+  assert.equal(b.activity, null);
+  assert.equal(fruit.ready, false);
+  assert.equal(fruit.reservedBy, null);
+  assert.equal(fruit.portion, 0);
 });
 
 test("Mesmo com fome inicial zero, os pais precisam comer antes de reproduzir de novo", () => {

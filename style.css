@@ -110,7 +110,8 @@ select {
   color: var(--ink);
 }
 .transport,
-.toolbar {
+.toolbar,
+.seed-control {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -135,6 +136,61 @@ select {
 }
 #speed {
   font-variant-numeric: tabular-nums;
+}
+.transport {
+  flex-wrap: wrap;
+}
+.seed-control {
+  gap: 4px;
+  white-space: nowrap;
+}
+#seed-value {
+  font: 620 13px var(--mono);
+}
+.seed-dialog {
+  box-sizing: border-box;
+  width: min(340px, calc(100% - 24px));
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.seed-dialog::backdrop {
+  background: #233c3140;
+}
+.seed-dialog form {
+  display: grid;
+  gap: 9px;
+}
+.seed-dialog h2,
+.seed-dialog p {
+  margin: 0;
+}
+.seed-dialog h2 {
+  font-size: 18px;
+}
+#seed-input {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: 16px var(--mono);
+}
+#seed-hint {
+  color: var(--muted);
+}
+#seed-error {
+  color: #973b32;
+}
+.seed-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.seed-actions button {
+  min-height: 36px;
+  padding: 0 10px;
 }
 .inspector {
   position: fixed;

@@ -4,6 +4,7 @@ import { NetworkView } from "./network-view.mjs";
 import { GeneticsView } from "./genetics-view.mjs";
 import { WorldHistory, WorldStatsView } from "./world-stats.mjs";
 import { createPlayback } from "./playback.mjs";
+import { DEFAULT_SEED, parseSeed, randomSeed } from "./seed.mjs";
 const $ = (s) => document.querySelector(s);
 const paths = {
   close: "M6 6l12 12 M18 6L6 18",
@@ -17,6 +18,7 @@ const paths = {
   "fast-forward": "M5 6l6 6-6 6 M13 6l6 6-6 6",
   step: "M5 5l10 7-10 7z M19 5v14",
   reset: "M4 5v5h5 M4 10a8 8 0 1 1 1 7",
+  dice: "M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z M7.5 7.5h.1 M16.5 7.5h.1 M12 12h.1 M7.5 16.5h.1 M16.5 16.5h.1",
   rays: "M3 18l16-13 M3 18l18-5 M3 18l17 2",
   trail: "M3 17q4-9 9-6t9-7",
   hunger: "M4 17c0-7 3-11 15-12 0 10-4 14-12 13 M4 21l11-12",
@@ -141,6 +143,7 @@ let w,
   selected = null,
   playing = true,
   speed = 1,
+  seed = DEFAULT_SEED,
   tab = "status",
   networkView = null,
   geneticsView = null,
@@ -151,6 +154,9 @@ const statsDialog = $("#world-stats");
 const statsView = new WorldStatsView(statsDialog, engineLabel);
 const playback = createPlayback(DT);
 const speedButton = $("#speed");
+const seedDialog = $("#seed-dialog");
+const seedInput = $("#seed-input");
+const seedError = $("#seed-error");
 const scenarioSelect = $("#scenario"),
   individual = $("#individual"),
   details = $("#details"),
@@ -219,7 +225,8 @@ function selectCreature(id) {
 }
 function reset() {
   const scenario = scenarioSelect.value;
-  w = createWorld(scenario === "river" ? riverMap : map, scenario);
+  w = createWorld(scenario === "river" ? riverMap : map, scenario, { seed });
+  $("#seed-value").textContent = String(seed);
   $("#river-summary").hidden = !w.river;
   history = new WorldHistory(w, Math.round(1 / DT));
   selected = null;
@@ -421,6 +428,35 @@ $("#open-stats").onclick = () => {
   statsView.update(history, true);
 };
 $("#reset").onclick = reset;
+$("#random-seed").onclick = () => {
+  seed = randomSeed(seed);
+  reset();
+};
+function clearSeedError() {
+  seedError.hidden = true;
+  seedInput.removeAttribute("aria-invalid");
+}
+$("#edit-seed").onclick = () => {
+  seedInput.value = String(seed);
+  clearSeedError();
+  seedDialog.showModal();
+  seedInput.select();
+};
+$("#cancel-seed").onclick = () => seedDialog.close();
+seedInput.oninput = clearSeedError;
+$("#seed-form").onsubmit = (event) => {
+  event.preventDefault();
+  const next = parseSeed(seedInput.value);
+  if (next === null) {
+    seedError.hidden = false;
+    seedInput.setAttribute("aria-invalid", "true");
+    seedInput.focus();
+    return;
+  }
+  seed = next;
+  seedDialog.close();
+  reset();
+};
 scenarioSelect.onchange = reset;
 individual.onchange = () => selectCreature(Number(individual.value));
 $("#follow").onclick = () => {

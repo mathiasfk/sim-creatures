@@ -1,4 +1,5 @@
 import { decide, founderGenome, inheritGenome, INPUTS, MUTATION_RATE, phenotype, random, REFERENCE_GENOME, SOCIAL_GENOME } from "./network.mjs";
+import { DEFAULT_SEED } from "./seed.mjs";
 export { decide, INPUTS } from "./network.mjs";
 
 export const DT = 1 / 24;
@@ -423,7 +424,7 @@ function waiting(w, c) {
     result: "Pronto para o primeiro passo", success: null, tick: w.tick, activity: null,
   };
 }
-export function createWorld(data, scenario = "vale", { seed = 42, mutationRate = MUTATION_RATE } = {}) {
+export function createWorld(data, scenario = "vale", { seed = DEFAULT_SEED, mutationRate = MUTATION_RATE } = {}) {
   const map = data.tiles;
   const setup = { state: seed >>> 0 };
   const genetics = { state: (seed ^ 0x8d4f68b1) >>> 0 };
